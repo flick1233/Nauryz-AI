@@ -96,7 +96,7 @@ function formatChatDate(d: Date, lang: 'ru' | 'kk') {
 // контент (диагнозы/рекомендации) пока остаётся только на русском — осознанное ограничение".
 interface UiDict {
   subtitle: string; emptyHeading: string; emptySubtitle: string;
-  inputPlaceholder: string; recording: string; photoBtn: string; voiceBtn: string;
+  inputPlaceholder: string; inputPlaceholderShort: string; recording: string; photoBtn: string; voiceBtn: string;
   ariaHideHistory: string; ariaShowHistory: string; ariaClose: string; ariaRemove: string; ariaStop: string; ariaSend: string; ariaDeleteChat: string; ariaTheme: string;
   newChat: string; newChatTitle: string; chatFallback: string; historySection: string; noChats: string; farmer: string;
   searchOn: string; searchOff: string; feedCalcBtn: string;
@@ -113,7 +113,7 @@ interface UiDict {
 const UI: Record<'ru' | 'kk', UiDict> = {
   ru: {
     subtitle: 'Агро-ассистент', emptyHeading: 'Сәлем! Чем помочь?', emptySubtitle: 'Задай вопрос о птицеводстве или прикрепи фото курицы/птичника — дам предварительную оценку и безопасные следующие шаги',
-    inputPlaceholder: 'Опиши проблему или задай вопрос…', recording: 'Запись…', photoBtn: 'Фото', voiceBtn: 'Голос',
+    inputPlaceholder: 'Опиши проблему или задай вопрос…', inputPlaceholderShort: 'Опиши проблему…', recording: 'Запись…', photoBtn: 'Фото', voiceBtn: 'Голос',
     ariaHideHistory: 'Скрыть историю', ariaShowHistory: 'Показать историю', ariaClose: 'Закрыть', ariaRemove: 'Убрать', ariaStop: 'Остановить', ariaSend: 'Отправить', ariaDeleteChat: 'Удалить чат', ariaTheme: 'Тема',
     newChat: 'Новый чат', newChatTitle: 'Новый чат', chatFallback: 'Чат', historySection: 'История', noChats: 'Нет чатов', farmer: 'Фермер',
     searchOn: 'Веб-поиск включён', searchOff: 'Веб-поиск выключен', feedCalcBtn: 'Калькулятор нормы корма',
@@ -128,7 +128,7 @@ const UI: Record<'ru' | 'kk', UiDict> = {
   },
   kk: {
     subtitle: 'Агро-көмекші', emptyHeading: 'Сәлем! Немен көмектесейін?', emptySubtitle: 'Құстардың жағдайы, жем және шаруашылық есебі туралы сұраңыз. Жағдайды сипаттаңыз немесе фото тіркеңіз.',
-    inputPlaceholder: 'Мәселені сипаттаңыз немесе сұрақ қойыңыз…', recording: 'Жазылуда…', photoBtn: 'Фото', voiceBtn: 'Дауыс',
+    inputPlaceholder: 'Мәселені сипаттаңыз немесе сұрақ қойыңыз…', inputPlaceholderShort: 'Мәселені сипаттаңыз…', recording: 'Жазылуда…', photoBtn: 'Фото', voiceBtn: 'Дауыс',
     ariaHideHistory: 'Тарихты жасыру', ariaShowHistory: 'Тарихты көрсету', ariaClose: 'Жабу', ariaRemove: 'Алып тастау', ariaStop: 'Тоқтату', ariaSend: 'Жіберу', ariaDeleteChat: 'Чатты жою', ariaTheme: 'Тақырып',
     newChat: 'Жаңа чат', newChatTitle: 'Жаңа чат', chatFallback: 'Чат', historySection: 'Тарих', noChats: 'Чаттар жоқ', farmer: 'Фермер',
     searchOn: 'Веб-іздеу қосулы', searchOff: 'Веб-іздеу өшірулі', feedCalcBtn: 'Жем нормасының калькуляторы',
@@ -368,22 +368,22 @@ function ClarifyCard({ clarify, ui }: { clarify: ClarifyData; ui: UiDict }) {
     <div className="diag-card">
       <span className="tag tag-accent">{ui.tagClarify}</span>
       <div className="calc-card-title" style={{ fontSize: 16 }}>{clarify.title}</div>
-      <div className="diag-text">{clarify.intro}</div>
+      <div className="diag-text">{inlineMd(clarify.intro)}</div>
       {clarify.groups.map((g, i) => (
         <div key={i}>
           <div className="clarify-group-heading">{g.heading}</div>
-          <div className="diag-text">{g.itemsText}</div>
+          <div className="diag-text">{inlineMd(g.itemsText)}</div>
         </div>
       ))}
       {clarify.causesPreview.length > 0 && (
         <>
           <div className="clarify-group-heading">{ui.probableDirections}</div>
           <div className="clarify-causes-preview">
-            {clarify.causesPreview.map((c, i) => <div key={i}>• {c}</div>)}
+            {clarify.causesPreview.map((c, i) => <div key={i}>• {inlineMd(c)}</div>)}
           </div>
         </>
       )}
-      <div className="clarify-closing">{clarify.closing}</div>
+      <div className="clarify-closing">{inlineMd(clarify.closing)}</div>
     </div>
   );
 }
@@ -590,6 +590,15 @@ export default function NauryzAI() {
   const requestIdRef = useRef(0);
 
   useEffect(() => { setSidebarOpen(window.innerWidth >= 768); }, []);
+  // The one-row mobile composer (workspace.css, max-width 767px) needs a placeholder that fits.
+  const [compactComposer, setCompactComposer] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)');
+    const update = () => setCompactComposer(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/chat/status', { cache: 'no-store', signal: controller.signal })
@@ -907,7 +916,7 @@ export default function NauryzAI() {
           aria-label={design.question}
           onChange={e => { setInput(e.target.value); e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'; }}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendMessage(); } }}
-          placeholder={ui.inputPlaceholder} maxLength={8000} disabled={isLoading}
+          placeholder={compactComposer ? ui.inputPlaceholderShort : ui.inputPlaceholder} maxLength={8000} disabled={isLoading}
         />
         <input ref={fileRef} type="file" accept="image/*,video/*" style={{ display: 'none' }} onChange={handleFile} />
         <button className="c-btn c-btn-photo" disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}><Camera size={15} strokeWidth={2.75} />{ui.photoBtn}</button>

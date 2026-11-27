@@ -143,3 +143,23 @@
   .workspace-v2 .topbar .icon-btn, .workspace-v2 .topbar .pill-btn { flex-shrink: 0; }
 }
 .workspace-v2 .clarify-note { margin-top: 10px; }
+
+/* The composer shows focus itself (:focus-within ring), so the textarea needs no inner ring. */
+.workspace-v2 .composer textarea:focus-visible { outline: none; }
+
+/* Mobile composer: one compact row like a messenger — photo, text, voice, send. */
+@media (max-width: 767px) {
+  .composer-area { padding: 6px 10px calc(8px + env(safe-area-inset-bottom,0px)); }
+  .workspace-v2 .composer { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 4px; border-radius: 24px; padding: 4px; }
+  .workspace-v2 .composer textarea { order: 2; flex: 1; grid-column: auto; min-height: 36px; max-height: 120px; padding: 8px 4px; font-size: 16px; line-height: 1.25; }
+  .workspace-v2 .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Icon-only buttons; the label stays in the DOM (font-size 0) as the accessible name. */
+  .workspace-v2 .composer .c-btn { width: 36px; height: 36px; min-height: 0; padding: 0; gap: 0; justify-content: center; border-radius: 999px; font-size: 0; background: transparent; color: var(--color-neutral-700); }
+  .workspace-v2 .composer .c-btn svg { width: 20px; height: 20px; }
+  .workspace-v2 .composer .c-btn-photo { order: 1; }
+  .workspace-v2 .composer .c-btn-voice { order: 3; }
+  .workspace-v2 .composer .c-btn-voice.rec { background: var(--color-accent-100); color: var(--color-accent-800); }
+  .workspace-v2 .composer .c-send { order: 4; width: 36px; height: 36px; border-radius: 999px; }
+  .composer-footnote { display: none; }
+  .composer-hint { font-size: 10px; padding: 2px 16px 0; }
+}
