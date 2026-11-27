@@ -26,7 +26,9 @@ const { readFileSync } = require('node:fs');
       res.on('close', () => { clearInterval(timer); cancelled = true; }); return;
     }
     const mixedWire = 'Мне нужны уточнения:\n\n' + JSON.stringify({ type: 'clarify', ...clarifyFixture }) + '\n\n**Тревожные признаки:**\n- Птица не встаёт';
-    const parts = query.includes('mixed_clarify') ? mixedWire.match(/[\s\S]{1,9}/g) : query.includes('clarify_fixture') ? [...clarifyWire] : ['Local ', 'SDK ', 'integration ', 'answer.'];
+    const { causesPreview, ...withoutPreviews } = clarifyFixture;
+    const noPreviewWire = JSON.stringify({ type: 'clarify', ...withoutPreviews });
+    const parts = query.includes('no_previews') ? noPreviewWire.match(/[\s\S]{1,9}/g) : query.includes('mixed_clarify') ? mixedWire.match(/[\s\S]{1,9}/g) : query.includes('clarify_fixture') ? [...clarifyWire] : ['Local ', 'SDK ', 'integration ', 'answer.'];
     for (const text of parts) {
       event({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
     }
@@ -84,6 +86,10 @@ const { readFileSync } = require('node:fs');
     const mixedCard = JSON.parse(mixed.split('\n___CLARIFY___')[1].split('\n___COST___')[0]);
     assert.equal(mixedCard.note, '**Тревожные признаки:**\n- Птица не встаёт');
     const { note, ...mixedRest } = mixedCard; assert.deepEqual(mixedRest, clarifyFixture);
+    // Observed in production: a typed card without causesPreview must still become a card.
+    const noPreviews = await (await send([{ role: 'user', content: 'Курица хромает no_previews' }])).text();
+    assert.ok(noPreviews.startsWith('\n___CLARIFY___'), 'no raw JSON before the card');
+    assert.deepEqual(JSON.parse(noPreviews.split('\n___CLARIFY___')[1].split('\n___COST___')[0]), { ...clarifyFixture, causesPreview: [] });
     const codeExample = await send([{ role: 'user', content: 'Покажи JSON clarify_fixture' }]);
     const codeText = await codeExample.text();
     assert.equal(codeText.split('\n___COST___')[0], clarifyWire);

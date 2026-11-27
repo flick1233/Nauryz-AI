@@ -45,8 +45,22 @@ test('untyped, partial or invalid embedded JSON is not turned into a card', asyn
   const { extractEmbeddedClarify } = await import('../lib/clarify-response.ts');
   assert.equal(extractEmbeddedClarify('Пример: ' + JSON.stringify(card)), null, 'type is required inside prose');
   assert.equal(extractEmbeddedClarify('Текст ' + JSON.stringify({ type: 'clarify', ...card }).slice(0, -5)), null);
-  assert.equal(extractEmbeddedClarify('Текст ' + JSON.stringify({ type: 'clarify', ...card, extra: 1 })), null);
+  assert.equal(extractEmbeddedClarify('Текст ' + JSON.stringify({ type: 'clarify', title: 'Без вопросов', groups: [] })), null, 'needs a question group');
+  assert.equal(extractEmbeddedClarify('Текст ' + JSON.stringify({ type: 'clarify', groups: card.groups })), null, 'needs a title');
   assert.equal(extractEmbeddedClarify('Обычный ответ без карточки.'), null);
+});
+test('a typed card missing optional fields is still a card (observed: no causesPreview)', async () => {
+  const { extractEmbeddedClarify } = await import('../lib/clarify-response.ts');
+  // Shape of the production reply: lead-in, then a typed card without causesPreview.
+  const observed = { type: 'clarify', title: 'Хромота у курицы', intro: 'Нужны данные о начале проблемы',
+    groups: [{ heading: 'Возраст и начало', itemsText: 'Сколько месяцев курице?' }, { heading: 'Опора', itemsText: 'Левая, правая или обе?' }],
+    closing: '**Срочно к ветеринару**, если курица не может встать.' };
+  const result = extractEmbeddedClarify('Уточню несколько важных деталей, чтобы помочь вам правильно:\n\n' + JSON.stringify(observed));
+  assert.deepEqual(result.clarify, { title: observed.title, intro: observed.intro, groups: observed.groups, causesPreview: [], closing: observed.closing });
+  assert.equal(result.note, '');
+  // Whole reply is the card (JSON mode); intro/closing missing; unknown keys and bad groups dropped.
+  const bare = extractEmbeddedClarify(JSON.stringify({ type: 'clarify', title: 'T', groups: [{ heading: 'H', itemsText: 'Q' }, { heading: 'x' }], extra: 1 }));
+  assert.deepEqual(bare.clarify, { title: 'T', intro: '', groups: [{ heading: 'H', itemsText: 'Q' }], causesPreview: [], closing: '' });
 });
 test('streaming display never shows a clarify card, even partially, but keeps ordinary braces', async () => {
   const { visibleStreamText } = await import('../lib/chat-stream.ts');

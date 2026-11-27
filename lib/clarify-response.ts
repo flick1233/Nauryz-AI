@@ -42,6 +42,29 @@ export function embeddedClarifyStart(text: string): number {
   return match ? match.index : -1;
 }
 
+/**
+ * An explicitly typed card ("type":"clarify") is unambiguous, so optional fields the model
+ * left out (often causesPreview, sometimes intro/closing) default to empty and unknown keys
+ * are ignored. A title and at least one complete question group are still required.
+ */
+function typedClarify(data: unknown): ClarifyResponse | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const d = data as Record<string, unknown>;
+  const text = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
+  if (d.type !== 'clarify' || !text(d.title) || !Array.isArray(d.groups)) return null;
+  const groups = d.groups
+    .filter((g): g is { heading: string; itemsText: string } => !!g && typeof g === 'object' && text((g as any).heading) && text((g as any).itemsText))
+    .map(g => ({ heading: g.heading, itemsText: g.itemsText }));
+  if (!groups.length) return null;
+  return {
+    title: d.title,
+    intro: typeof d.intro === 'string' ? d.intro : '',
+    groups,
+    causesPreview: Array.isArray(d.causesPreview) ? d.causesPreview.filter((v): v is string => typeof v === 'string') : [],
+    closing: typeof d.closing === 'string' ? d.closing : '',
+  };
+}
+
 /** End index (exclusive) of the balanced JSON object starting at `start`, or -1. */
 function objectEnd(text: string, start: number): number {
   let depth = 0;
@@ -60,7 +83,7 @@ function objectEnd(text: string, start: number): number {
 
 /**
  * The model sometimes wraps a clarify card in prose ("Мне нужны уточнения: {...} Тревожные
- * признаки: ..."). Recover the card when it is explicitly typed and has the exact schema;
+ * признаки: ..."). Recover the card when it is explicitly typed ("type":"clarify");
  * the surrounding prose is returned as `note` so safety text (urgent signs) is not lost.
  * Callers must skip this for literal/code requests (preserveLiteralResponse).
  */
@@ -70,8 +93,10 @@ export function extractEmbeddedClarify(text: string): { clarify: ClarifyResponse
   const brace = text.indexOf('{', start);
   const end = objectEnd(text, brace);
   if (end < 0) return null;
-  let clarify: ClarifyResponse;
-  try { clarify = parseClarifyJson(text.slice(brace, end)); } catch { return null; }
+  let data: unknown;
+  try { data = JSON.parse(text.slice(brace, end)); } catch { return null; }
+  const clarify = typedClarify(data);
+  if (!clarify) return null;
   const before = text.slice(0, start).trim();
   const after = text.slice(end).replace(/^\s*```/, '').trim();
   // A lead-in that only announces the card ("...несколько уточнений:") is redundant next to it.
