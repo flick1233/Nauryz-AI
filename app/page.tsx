@@ -147,9 +147,39 @@ const UI: Record<'ru' | 'kk', UiDict> = {
 // Keep the Kazakh welcome copy aligned with the preliminary-assessment safety wording.
 UI.kk.emptySubtitle = 'Құс шаруашылығы туралы сұрақ қой немесе тауық/қораның фотосын тірке — алдын ала бағалап, қауіпсіз келесі қадамдарды ұсынамын';
 
-// The user's original logo, kept byte-for-byte with its silver artwork and white ground.
-function Logo({ className = '', decorative = false }: { className?: string; decorative?: boolean }) {
-  return <img className={`nauryz-logo ${className}`} src="/brand/nauryz-logo.png" width={621} height={534} alt={decorative ? '' : 'Nauryz AI'} draggable={false} />;
+// Vector redraw of the original logo (public/brand/nauryz-logo.png): egg, rooster and a
+// "circuit" comb. Colors come from --logo-line / --logo-accent so it sits on any surface
+// without a white plate. Keep in sync with public/brand/nauryz-mark.svg and app/icon.svg.
+function LogoMark({ className = '', decorative = false }: { className?: string; decorative?: boolean }) {
+  return (
+    <svg className={`nauryz-mark ${className}`} viewBox="0 0 100 120" focusable="false"
+      {...(decorative ? { 'aria-hidden': true } : { role: 'img', 'aria-label': 'Nauryz AI' })}>
+      <path fill="var(--logo-line, #173b2f)" fillRule="evenodd" d="M50 7C73 7 92 41 92 71C92 98 73 114 50 114C27 114 8 98 8 71C8 41 27 7 50 7ZM51 10.2C71.5 10.2 89.4 42 89.4 71C89.4 96 71.5 110.6 50.5 110.6C29.5 110.6 12.6 96 12.6 71C12.6 42 29.5 10.2 51 10.2Z" />
+      <g fill="none" stroke="var(--logo-line, #173b2f)" strokeWidth={3.1} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M73.1 58.5C68.5 53 62 49 55 48.6C47 48.2 40 51.5 35 57.5C30.5 63.5 29 70 28.8 77C28.6 87 30.5 95 34.5 100.5C38.5 105 47.5 105.5 53 102.5C58.5 99.5 61 93.5 61 87.5C61 82 61 78 59.7 74.4" />
+        <path d="M73.1 58.5L64.2 59.6" />
+        <path d="M62.2 60.4C57.4 63.6 55.6 68.8 58 72.4C60.4 75.2 64.8 73.8 65.8 70.2C66.6 66.8 64.8 63 62.2 60.4Z" strokeWidth={2.8} />
+      </g>
+      <ellipse cx="56" cy="53.4" rx="1.9" ry="1.6" fill="var(--logo-line, #173b2f)" />
+      <g fill="none" stroke="var(--logo-accent, #d67f48)" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M40.8 50.6C37.2 46.2 35 39.6 34.6 32.6C37.6 35 40.6 36 42.6 35.4C42.6 32.8 43.6 30.8 45.6 29.4C46.6 32.4 48.6 34 50.6 34C51.6 31.6 53.6 30 56.2 29.6C56.2 32.4 57.2 34.6 58.6 35.6C60.6 35 62.6 35.6 64.6 37C63.2 39.8 63.4 43.4 63.8 48.4" strokeWidth={2.8} />
+        <path d="M44.4 46L46.6 41.8M49.6 45.6V39.8M54.4 45.6L56.4 41.6M59.2 47L60.8 43.4" strokeWidth={1.4} />
+      </g>
+      <g fill="var(--logo-accent, #d67f48)">
+        <circle cx="46.9" cy="41.2" r="1.3" /><circle cx="49.6" cy="39.2" r="1.3" /><circle cx="56.7" cy="41" r="1.3" /><circle cx="61.1" cy="42.8" r="1.3" />
+      </g>
+    </svg>
+  );
+}
+
+// Mark plus the NAURYZ wordmark, for the sidebar brand block.
+function Logo({ className = '' }: { className?: string }) {
+  return (
+    <span className={`nauryz-lockup ${className}`} role="img" aria-label="Nauryz AI">
+      <LogoMark decorative />
+      <span className="nauryz-word" aria-hidden="true">NAURYZ</span>
+    </span>
+  );
 }
 
 // design_handoff README: "swaps a set of CSS custom properties... on the root container
@@ -940,7 +970,7 @@ export default function NauryzAI() {
           </div>}
           <div className="topbar">
             {!sidebarOpen && <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label={ui.ariaShowHistory}><Menu size={16} strokeWidth={2.75} /></button>}
-            {!sidebarOpen && <Logo className="topbar-logo" />}
+            {!sidebarOpen && <LogoMark className="topbar-logo" />}
             <div className="topbar-context"><span>{design.workspace}</span><div className="topbar-title">{isEmpty ? design.assistant : (messages[0]?.content || ui.chatFallback)}</div></div>
             <div className="topbar-spacer" />
             <button className={`pill-btn ${searchMode ? 'on' : ''}`} onClick={() => setSearchMode(!searchMode)} aria-label={searchMode ? ui.searchOn : ui.searchOff} aria-pressed={searchMode} title={searchMode ? ui.searchOn : ui.searchOff}>
@@ -989,7 +1019,7 @@ export default function NauryzAI() {
                 <div className="feed-inner">
                   {messages.map(msg => (
                     <div key={msg.id} className={`row ${msg.role}`}>
-                      {msg.role === 'assistant' && <div className="a-avatar"><Logo decorative /></div>}
+                      {msg.role === 'assistant' && <div className="a-avatar"><LogoMark decorative /></div>}
                       <div className="bubble-col">
                         {msg.role === 'user' ? (
                           <>
@@ -1036,7 +1066,7 @@ export default function NauryzAI() {
                   ))}
                   {isAwaitingReply && (
                     <div className="row assistant">
-                      <div className="a-avatar"><Logo decorative /></div>
+                      <div className="a-avatar"><LogoMark decorative /></div>
                       {isAnalyzingPhoto ? (
                         <div className="analyzing-card">
                           <div className="analyzing-title">📸 Анализирую фото…</div>
