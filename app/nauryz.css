@@ -244,4 +244,9 @@
 @media (max-width: 420px) {
   .pill-btn-label { display: none; }
   .pill-btn { padding: 8px 10px; }
+  /* Keep the text field full-width instead of squeezing it between labelled buttons. */
+  .composer { display: grid; grid-template-columns: auto 1fr 40px; border-radius: 20px; padding: 8px 10px; }
+  .composer textarea { grid-column: 1 / -1; width: 100%; min-width: 0; box-sizing: border-box; }
+  .composer .c-btn-voice { justify-self: start; }
+  .composer .c-send { grid-column: 3; }
 }

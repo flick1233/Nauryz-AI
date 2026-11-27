@@ -102,9 +102,11 @@ assert.match(page, /requireStreamBody\(res\)/);
 const route = fs.readFileSync(path.join(root, 'app', 'api', 'chat', 'route.ts'), 'utf8');
 const mockGate = route.indexOf('if (MOCK_CHAT_MODE) return mockChatResponse(messages);');
 assert.ok(mockGate >= 0);
-for (const externalPath of ['buildChatContext(messages)', 'searchKnowledge(queryText)', 'client.messages.stream']) {
+for (const externalPath of ['buildChatContext(messages)', 'searchKnowledge(queryText, req.signal)', 'client.messages.stream']) {
   assert.ok(mockGate < route.indexOf(externalPath), `mock gate must precede ${externalPath}`);
 }
+assert.match(route, /const RAG_DISABLED = process\.env\.NAURYZ_DISABLE_RAG === '1';/);
+assert.match(route, /!RAG_DISABLED && queryText \? await searchKnowledge\(queryText, req\.signal\) : ''/);
 const mockBody = route.slice(route.indexOf('function mockChatResponse'), route.indexOf('export async function POST'));
 assert.equal(mockBody.includes('fetch('), false);
 assert.equal(mockBody.includes('.rpc('), false);
@@ -114,6 +116,8 @@ assert.doesNotMatch(route, /\bpct\b/);
 assert.doesNotMatch(page, /\bpct\b/);
 assert.match(route, /Do not invent or display confidence percentages/);
 const searchRoute = fs.readFileSync(path.join(root, 'app', 'api', 'search', 'route.ts'), 'utf8');
+assert.match(searchRoute, /const SEARCH_DISABLED = process\.env\.NAURYZ_DISABLE_SEARCH === '1';/);
+assert.ok(searchRoute.indexOf('if (SEARCH_DISABLED)') < searchRoute.indexOf("fetch('https://api.anthropic.com"));
 const searchGate = searchRoute.indexOf("process.env.NAURYZ_CHAT_MODE === 'mock'");
 assert.ok(searchGate >= 0);
 assert.ok(searchGate < searchRoute.indexOf("fetch('https://api.anthropic.com"));
@@ -124,3 +128,4 @@ assert.equal(statusRoute.includes('createClient'), false);
 assert.equal(statusRoute.includes('Anthropic'), false);
 
 console.log('chat reliability mock regressions passed: context, media cap, HTTP/body error, stream drop, abort+follow-up, retry, RU/KK, request guard, provider-free chat/search mock gates, read-only status route');
+await import('./test-chat-status.mjs');

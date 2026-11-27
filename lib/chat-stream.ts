@@ -14,6 +14,24 @@ export function hasCompleteStream(text: string): boolean {
   return text.includes('\n___COST___') && !text.includes('\n___ERROR___');
 }
 
+function markerPayload(text: string, marker: typeof CONTROL_MARKERS[number]): any {
+  const start = text.indexOf(marker);
+  if (start < 0) return undefined;
+  const rest = text.slice(start + marker.length);
+  const next = firstControlMarker(rest);
+  try { return JSON.parse(next < 0 ? rest : rest.slice(0, next)); } catch { return undefined; }
+}
+
+/** A reported charge is meaningful even when the response did not complete. */
+export function streamCostUsd(text: string): number | undefined {
+  const cost = markerPayload(text, '\n___COST___')?.costUsd;
+  return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
+}
+
+export function isIncompleteReply(text: string): boolean {
+  return markerPayload(text, '\n___ERROR___')?.error === 'response_incomplete';
+}
+
 export function requireStreamBody(response: { ok: boolean; body: ReadableStream<Uint8Array> | null }): ReadableStream<Uint8Array> {
   if (!response.ok) throw new Error('Chat request failed');
   if (!response.body) throw new Error('Empty response body');

@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { runCompactV4, COMPACT_V4_LOCK } from './run-compact-v4-test.mjs';
+
+assert.equal(path.basename(COMPACT_V4_LOCK), 'nauryz-ai-two-text-compact-v4.lock');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nauryz-v4-offline-'));
+const lockPath = path.join(dir, 'v4.lock');
+const env = { ANTHROPIC_API_KEY: 'offline-fake', NAURYZ_COMPACT_V4_EXECUTE: '1' };
+let calls = 0;
+const transport = async (url, options) => {
+  calls++;
+  assert.equal(url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(options.redirect, 'error');
+  const body = JSON.parse(options.body);
+  assert.equal(body.max_tokens, 1024);
+  assert.equal(body.tools, undefined);
+  assert.ok(body.system.includes('water being available does not mean the bird drinks'));
+  return { ok: true, json: async () => ({ stop_reason: 'end_turn', usage: { input_tokens: 2000, output_tokens: 300 }, content: [{ type: 'text', text: calls === 1 ? JSON.stringify({ type: 'clarify', title: 'Clarify', groups: [] }) : 'Offline text for review.' }] }) };
+};
+await assert.rejects(runCompactV4({ env: { ...env, NAURYZ_COMPACT_V4_EXECUTE: '' }, transport, lockPath }), /opt-in/);
+assert.equal(fs.existsSync(lockPath), false);
+const results = await Promise.allSettled([0, 1].map(() => runCompactV4({ env, transport, lockPath })));
+assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+assert.equal(calls, 2);
+await assert.rejects(runCompactV4({ env, transport, lockPath }), /EEXIST/);
+assert.equal(calls, 2);
+fs.unlinkSync(lockPath);
+fs.rmdirSync(dir);
+console.log('PASS: v4 separate lock, opt-in, parallel/repeat blocked, two-call cap and full safety rules. Offline transport only.');

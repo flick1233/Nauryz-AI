@@ -1,7 +1,7 @@
 /* Nauryz AI — design tokens ("Organic" system).
    Source of truth: design_handoff_nauryz_ai/_ds/organic-.../styles.css — values copied 1:1, do not invent new ones.
    See design_handoff_nauryz_ai/README.md for the full redesign spec. */
-@import url('https://fonts.googleapis.com/css2?family=Caprasimo:wght@400&family=Figtree:wght@400;600;700&display=swap');
+/* System fonts keep RU/KK readable and the local preview fully offline. */
 
 :root {
   --color-bg: #f5ead8;

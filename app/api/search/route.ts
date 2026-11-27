@@ -1,6 +1,11 @@
 import { NextRequest } from 'next/server';
 
+const SEARCH_DISABLED = process.env.NAURYZ_DISABLE_SEARCH === '1';
+
 export async function POST(req: NextRequest) {
+  if (SEARCH_DISABLED) {
+    return Response.json({ result: 'Web search is disabled for this test.' }, { headers: { 'X-Nauryz-Search-Mode': 'disabled' } });
+  }
   if (process.env.NAURYZ_CHAT_MODE === 'mock') {
     return Response.json({ result: 'Mock-режим: внешний поиск отключён.' }, { headers: { 'X-Nauryz-Chat-Mode': 'mock' } });
   }
@@ -10,6 +15,7 @@ export async function POST(req: NextRequest) {
     // Используем fetch напрямую чтобы обойти TypeScript ошибки с web_search tool
     const response = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
+      signal: req.signal,
       headers: {
         'Content-Type': 'application/json',
         'x-api-key': process.env.ANTHROPIC_API_KEY || '',
@@ -37,6 +43,7 @@ export async function POST(req: NextRequest) {
 
     return Response.json({ result: textContent });
   } catch (error: any) {
+    if (req.signal.aborted) return new Response(null, { status: 499 });
     return Response.json({ error: error.message }, { status: 500 });
   }
 }

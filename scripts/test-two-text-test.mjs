@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { runTest, QUESTIONS } from './run-two-text-test.mjs';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nauryz-two-offline-'));
+const env = { NAURYZ_TWO_TEXT_EXECUTE: '1', ANTHROPIC_API_KEY: 'fake-test-only' };
+const card = { type: 'clarify', title: 'Уточните возраст и условия', intro: 'Нужны сведения', groups: [{ heading: 'Возраст', itemsText: 'Сколько месяцев?' }] };
+const requests = [];
+const transport = async (url, options) => {
+  assert.equal(url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(options.redirect, 'error');
+  const body = JSON.parse(options.body);
+  assert.equal(body.max_tokens, 1024);
+  assert.equal(body.tools, undefined);
+  requests.push(body);
+  return { ok: true, json: async () => ({ stop_reason: 'end_turn', usage: { input_tokens: 3000, output_tokens: 300 }, content: [{ type: 'text', text: requests.length === 1 ? JSON.stringify(card) : 'Предварительная оценка, наблюдайте за птицей.' }] }) };
+};
+const lockPath = path.join(dir, 'success.lock');
+const result = await runTest({ env, transport, lockPath });
+assert.equal(result.completed, true);
+assert.equal(requests.length, 2);
+assert.ok(requests[1].messages[1].content.includes(card.title));
+assert.equal(requests[1].messages[2].content, QUESTIONS[1]);
+await assert.rejects(runTest({ env, transport, lockPath }), /EEXIST/);
+assert.equal(requests.length, 2);
+const parallel = await Promise.allSettled([0, 1].map(() => runTest({ env, transport, lockPath: path.join(dir, 'parallel.lock') })));
+assert.equal(parallel.filter(r => r.status === 'fulfilled').length, 1);
+let failures = 0;
+const failureLock = path.join(dir, 'failure.lock');
+const failing = async () => { failures++; throw new Error('simulated disconnect'); };
+await assert.rejects(runTest({ env, transport: failing, lockPath: failureLock }), /Transport failed/);
+await assert.rejects(runTest({ env, transport: failing, lockPath: failureLock }), /EEXIST/);
+assert.equal(failures, 1);
+await assert.rejects(runTest({ env: { ...env, SUPABASE_URL: 'fake' }, transport, lockPath: path.join(dir, 'rag.lock') }), /RAG/);
+assert.equal(fs.existsSync(path.join(dir, 'rag.lock')), false);
+console.log('PASS: two-call limit, card context, no tools/media/RAG, parallel and repeat lock, no retries on disconnect.');
+// Only remove explicit temporary test files, never the real-run locks.
+for (const name of ['success.lock', 'parallel.lock', 'failure.lock']) fs.unlinkSync(path.join(dir, name));
+fs.rmdirSync(dir);

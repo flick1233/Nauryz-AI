@@ -1,10 +1,13 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Menu, Plus, Camera, Mic, Send, X, Square, Globe, Calculator, ChevronLeft, Sun, Moon } from 'lucide-react';
+import { Menu, Plus, Camera, Mic, Send, X, Square, Globe, Calculator, ChevronLeft, Sun, Moon, ArrowUpRight, Activity, Feather, Wheat, ShieldCheck, MessageSquare } from 'lucide-react';
+import { WORKSPACE_COPY } from '@/lib/workspace-copy';
 import { buildChatContext, messagesForRetry } from '@/lib/chat-context';
-import { firstControlMarker, readChatStream, requireStreamBody, visibleStreamText } from '@/lib/chat-stream';
+import { interruptedReplyText, recoverInterruptedMessages } from '@/lib/chat-recovery';
+import { firstControlMarker, readChatStream, requireStreamBody, visibleStreamText, streamCostUsd, isIncompleteReply } from '@/lib/chat-stream';
 import './nauryz.css';
+import './workspace.css';
 
 interface ImageData { data: string; mediaType: string; preview: string }
 type Severity = 'low' | 'medium' | 'high' | 'critical';
@@ -22,14 +25,16 @@ interface Message {
   clarify?: ClarifyData;
   isCalcCard?: boolean;
   transportError?: boolean;
+  pending?: boolean;
+  retryCostUsd?: number;
   costUsd?: number; timestamp: Date;
 }
 interface Chat { id: string; title: string; messages: Message[]; createdAt: Date; }
 
 // design_handoff_nauryz_ai/README.md — Severity colors (diagnosis causes)
 const SEVERITY_STYLE: Record<Severity, { bar: string; text: string; bg: string }> = {
-  high: { bar: 'var(--color-accent-500)', text: 'var(--color-accent-800)', bg: 'var(--color-accent-100)' },
-  critical: { bar: 'var(--color-accent-700)', text: 'var(--color-accent-900)', bg: 'var(--color-accent-200)' },
+  high: { bar: '#bb7827', text: '#74470d', bg: '#fff0d6' },
+  critical: { bar: '#c84949', text: '#812626', bg: '#fde8e8' },
   medium: { bar: 'var(--color-accent-2-500)', text: 'var(--color-accent-2-800)', bg: 'var(--color-accent-2-100)' },
   low: { bar: 'var(--color-neutral-400)', text: 'var(--color-neutral-700)', bg: 'var(--color-neutral-100)' },
 };
@@ -142,14 +147,9 @@ const UI: Record<'ru' | 'kk', UiDict> = {
 // Keep the Kazakh welcome copy aligned with the preliminary-assessment safety wording.
 UI.kk.emptySubtitle = 'Құс шаруашылығы туралы сұрақ қой немесе тауық/қораның фотосын тірке — алдын ала бағалап, қауіпсіз келесі қадамдарды ұсынамын';
 
-function Logo({ size = 20, strokeWidth = 2.5 }: { size?: number; strokeWidth?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 34 34">
-      <path d="M17 30 C17 22 17 16 17 8" stroke="var(--color-accent-700)" strokeWidth={strokeWidth} strokeLinecap="round" fill="none" />
-      <path d="M17 14 C10 14 6 9 7 3 C13 3 18 7 17 14Z" fill="var(--color-accent-2-500)" />
-      <path d="M17 18 C24 18 28 13 27 6 C21 6 16 11 17 18Z" fill="var(--color-accent-500)" />
-    </svg>
-  );
+// The user's original logo, kept byte-for-byte with its silver artwork and white ground.
+function Logo({ className = '', decorative = false }: { className?: string; decorative?: boolean }) {
+  return <img className={`nauryz-logo ${className}`} src="/brand/nauryz-logo.png" width={621} height={534} alt={decorative ? '' : 'Nauryz AI'} draggable={false} />;
 }
 
 // design_handoff README: "swaps a set of CSS custom properties... on the root container
@@ -159,22 +159,26 @@ function Logo({ size = 20, strokeWidth = 2.5 }: { size?: number; strokeWidth?: n
 // and .chat-del:hover for why: accent-700/800 text hardcoded on a bg that flips dark
 // would go near-invisible — this token flips instead so the text stays readable).
 function themeVars(darkMode: boolean): React.CSSProperties {
-  if (!darkMode) return { ['--color-accent-onbg' as any]: '#8c491a' };
+  if (!darkMode) return { ['--color-accent-onbg' as any]: '#235c49' };
   return {
-    ['--color-accent-onbg' as any]: '#f6a06b',
-    ['--color-bg' as any]: '#2e2b25',
-    ['--color-surface' as any]: '#474238',
-    ['--color-text' as any]: '#f9f4ed',
-    ['--color-divider' as any]: 'color-mix(in srgb, #f9f4ed 16%, transparent)',
-    ['--color-neutral-100' as any]: '#2e2b25',
-    ['--color-neutral-200' as any]: '#474238',
-    ['--color-neutral-300' as any]: '#645c50',
-    ['--color-neutral-400' as any]: '#82796a',
-    ['--color-neutral-500' as any]: '#a19786',
-    ['--color-neutral-600' as any]: '#c0b6a5',
-    ['--color-neutral-700' as any]: '#dcd3c4',
-    ['--color-neutral-800' as any]: '#eee7db',
-    ['--color-neutral-900' as any]: '#f9f4ed',
+    ['--color-accent-onbg' as any]: '#a2d9b5',
+    ['--color-bg' as any]: '#111d1a',
+    ['--color-surface' as any]: '#1b2b25',
+    ['--color-text' as any]: '#edf4ed',
+    ['--color-divider' as any]: '#35483e',
+    ['--color-neutral-100' as any]: '#14211c',
+    ['--color-neutral-200' as any]: '#21372d',
+    ['--color-neutral-300' as any]: '#3c5145',
+    ['--color-neutral-400' as any]: '#708477',
+    ['--color-neutral-500' as any]: '#9fb0a3',
+    ['--color-neutral-600' as any]: '#b0c1b4',
+    ['--color-neutral-700' as any]: '#c6d4c9',
+    ['--color-neutral-800' as any]: '#e0e9e1',
+    ['--color-neutral-900' as any]: '#f1f6f0',
+    ['--color-accent-100' as any]: '#213e30',
+    ['--color-accent-800' as any]: '#b5e1c3',
+    ['--color-accent-2-100' as any]: '#304025',
+    ['--color-accent-2-800' as any]: '#d4e6b5',
   };
 }
 
@@ -231,10 +235,35 @@ function DiagnosisCard({ diagnosis, onOpen, ui }: { diagnosis: DiagnosisData; on
   );
 }
 
+function useDialogFocus(onClose: () => void) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const sheet = dialog.current;
+    if (!sheet) return;
+    const controls = () => Array.from(sheet.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')).filter(el => el.getClientRects().length);
+    (controls()[0] ?? sheet).focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); closeRef.current(); }
+      if (event.key !== 'Tab') return;
+      const items = controls();
+      if (!items.length) { event.preventDefault(); sheet.focus(); return; }
+      if (event.shiftKey && (document.activeElement === items[0] || document.activeElement === sheet)) { event.preventDefault(); items[items.length - 1].focus(); }
+      else if (!event.shiftKey && document.activeElement === items[items.length - 1]) { event.preventDefault(); items[0].focus(); }
+    };
+    sheet.addEventListener('keydown', onKey);
+    return () => { sheet.removeEventListener('keydown', onKey); if (previous?.isConnected) previous.focus(); };
+  }, []);
+  return dialog;
+}
+
 function DiagnosisModal({ diagnosis, onClose, ui }: { diagnosis: DiagnosisData; onClose: () => void; ui: UiDict }) {
+  const dialogRef = useDialogFocus(onClose);
   return (
     <div className="dlg-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="dlg-sheet">
+      <div className="dlg-sheet" ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={ui.diagnosisTitle}>
         <div className="dlg-header">
           <span>{ui.diagnosisTitle}</span>
           <button className="icon-btn" onClick={onClose} aria-label={ui.ariaClose}><X size={14} strokeWidth={2.75} /></button>
@@ -355,6 +384,7 @@ function InlineCalcCard({ ageId, heads, onAgeChange, onHeadsChange, ui }: {
 }
 
 function FeedCalcModal({ onClose, ui }: { onClose: () => void; ui: UiDict }) {
+  const dialogRef = useDialogFocus(onClose);
   const [birdType, setBirdType] = useState<BirdType>('broiler');
   const [ageValue, setAgeValue] = useState(14);
   const [ageUnit, setAgeUnit] = useState<'days' | 'weeks'>('days');
@@ -371,7 +401,7 @@ function FeedCalcModal({ onClose, ui }: { onClose: () => void; ui: UiDict }) {
 
   return (
     <div className="dlg-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="dlg-sheet" style={{ width: 'min(460px, 100%)' }}>
+      <div className="dlg-sheet" ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={ui.feedCalcTitle} style={{ width: 'min(460px, 100%)' }}>
         <div className="dlg-header">
           <span>{ui.feedCalcTitle}</span>
           <button className="icon-btn" onClick={onClose} aria-label={ui.ariaClose}><X size={14} strokeWidth={2.75} /></button>
@@ -388,7 +418,7 @@ function FeedCalcModal({ onClose, ui }: { onClose: () => void; ui: UiDict }) {
           <div className="calc-field">
             <label className="calc-label">{ui.ageLabel}</label>
             <div className="calc-age-row">
-              <input className="calc-input" type="number" min={0} value={ageValue} onChange={e => setAgeValue(Math.max(0, parseInt(e.target.value, 10) || 0))} style={{ flex: 1 }} />
+              <input className="calc-input" aria-label={ui.ageLabel} type="number" min={0} value={ageValue} onChange={e => setAgeValue(Math.max(0, parseInt(e.target.value, 10) || 0))} style={{ flex: 1 }} />
               <div className="calc-seg-wrap">
                 <button className={`calc-seg-btn ${ageUnit === 'days' ? 'active' : ''}`} onClick={() => setAgeUnit('days')}>{ui.unitDays}</button>
                 <button className={`calc-seg-btn ${ageUnit === 'weeks' ? 'active' : ''}`} onClick={() => setAgeUnit('weeks')}>{ui.unitWeeks}</button>
@@ -397,11 +427,11 @@ function FeedCalcModal({ onClose, ui }: { onClose: () => void; ui: UiDict }) {
           </div>
           <div className="calc-field">
             <label className="calc-label">{ui.headsLabel}</label>
-            <input className="calc-input" type="number" min={0} value={heads} onChange={e => setHeads(Math.max(0, parseInt(e.target.value, 10) || 0))} />
+            <input className="calc-input" aria-label={ui.headsLabel} type="number" min={0} value={heads} onChange={e => setHeads(Math.max(0, parseInt(e.target.value, 10) || 0))} />
           </div>
           <div className="calc-field">
             <label className="calc-label">{ui.priceLabel}</label>
-            <input className="calc-input" type="number" min={0} placeholder={ui.pricePlaceholder} value={price || ''} onChange={e => setPrice(Math.max(0, parseFloat(e.target.value) || 0))} />
+            <input className="calc-input" aria-label={ui.priceLabel} type="number" min={0} placeholder={ui.pricePlaceholder} value={price || ''} onChange={e => setPrice(Math.max(0, parseFloat(e.target.value) || 0))} />
           </div>
 
           <div className="calc-result">
@@ -503,6 +533,10 @@ export default function NauryzAI() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [darkMode, setDarkMode] = useState(false);
   const [lang, setLang] = useState<'ru' | 'kk'>('ru');
+  const [preferencesReady, setPreferencesReady] = useState(false);
+  const [historyReady, setHistoryReady] = useState(false);
+  const [historyError, setHistoryError] = useState<'read' | 'write' | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
   const [abortController, setAbortController] = useState<AbortController | null>(null);
   const [sessionCost, setSessionCost] = useState(0);
   const [activeDiagnosis, setActiveDiagnosis] = useState<DiagnosisData | null>(null);
@@ -516,26 +550,52 @@ export default function NauryzAI() {
 
   useEffect(() => { setSidebarOpen(window.innerWidth >= 768); }, []);
   useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/chat/status', { cache: 'no-store', signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(status => { if (!controller.signal.aborted) setDemoMode(status?.mode === 'mock'); }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
     try {
       const savedDark = localStorage.getItem('nauryz-dark'); if (savedDark) setDarkMode(savedDark === '1');
       const savedLang = localStorage.getItem('nauryz-lang'); if (savedLang === 'kk' || savedLang === 'ru') setLang(savedLang);
     } catch {}
+    setPreferencesReady(true);
   }, []);
-  useEffect(() => { try { localStorage.setItem('nauryz-dark', darkMode ? '1' : '0'); } catch {} }, [darkMode]);
-  useEffect(() => { try { localStorage.setItem('nauryz-lang', lang); } catch {} }, [lang]);
+  // Do not overwrite stored preferences with the initial SSR defaults before hydration.
+  useEffect(() => { if (preferencesReady) try { localStorage.setItem('nauryz-dark', darkMode ? '1' : '0'); } catch {} }, [darkMode, preferencesReady]);
+  useEffect(() => {
+    if (!preferencesReady) return;
+    document.documentElement.lang = lang;
+    try { localStorage.setItem('nauryz-lang', lang); } catch {}
+  }, [lang, preferencesReady]);
   useEffect(() => {
     try {
       const saved = localStorage.getItem('nauryz-v4');
       if (saved) {
         const parsed: Chat[] = JSON.parse(saved);
-        const c = parsed.map(ch => ({ ...ch, createdAt: new Date(ch.createdAt), messages: ch.messages.map(m => ({ ...m, timestamp: new Date(m.timestamp) })) }));
+        const savedLanguage = localStorage.getItem('nauryz-lang') === 'kk' ? 'kk' : 'ru';
+        const c = parsed.map(ch => ({ ...ch, createdAt: new Date(ch.createdAt), messages: recoverInterruptedMessages(ch.messages.map(m => ({ ...m, timestamp: new Date(m.timestamp) })), interruptedReplyText(savedLanguage)) }));
         setChats(c);
         if (c.length > 0) { setActiveChatId(c[c.length - 1].id); setMessages(c[c.length - 1].messages); }
       }
-    } catch {}
+      setHistoryReady(true);
+    } catch { setHistoryError('read'); }
   }, []);
-  useEffect(() => { if (chats.length > 0) try { localStorage.setItem('nauryz-v4', JSON.stringify(chats)); } catch {} }, [chats]);
+  // Persist questions, partial replies, and errors too, not only successful completions.
+  useEffect(() => {
+    if (!activeChatId) return;
+    setChats(prev => prev.map(chat => chat.id === activeChatId ? { ...chat, messages } : chat));
+  }, [messages, activeChatId]);
+  useEffect(() => {
+    // Never replace existing storage with the initial empty SSR state or after a failed read.
+    if (!historyReady) return;
+    try { localStorage.setItem('nauryz-v4', JSON.stringify(chats)); setHistoryError(null); }
+    catch { setHistoryError('write'); }
+  }, [chats, historyReady]);
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isLoading]);
+  useEffect(() => { if (!input && textareaRef.current) textareaRef.current.style.height = 'auto'; }, [input]);
   useEffect(() => () => {
     requestIdRef.current += 1;
     activeRequestRef.current?.abort();
@@ -547,7 +607,7 @@ export default function NauryzAI() {
     activeRequestRef.current = null;
     setIsLoading(false); setAbortController(null);
     const id = Date.now().toString();
-    setChats(prev => [...prev, { id, title: 'Новый чат', messages: [], createdAt: new Date() }]);
+    setChats(prev => [...prev.map(chat => chat.id === activeChatId ? { ...chat, messages: isLoading ? recoverInterruptedMessages(messages, interruptedReplyText(lang)) : messages } : chat), { id, title: lang === 'kk' ? 'Жаңа чат' : 'Новый чат', messages: [], createdAt: new Date() }]);
     setActiveChatId(id); setMessages([]); setSessionCost(0);
     if (window.innerWidth < 768) setSidebarOpen(false);
   };
@@ -557,16 +617,22 @@ export default function NauryzAI() {
     activeRequestRef.current?.abort();
     activeRequestRef.current = null;
     setIsLoading(false); setAbortController(null);
-    if (activeChatId) setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages } : c));
+    if (activeChatId) setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: isLoading ? recoverInterruptedMessages(messages, interruptedReplyText(lang)) : messages } : c));
     const chat = chats.find(c => c.id === chatId);
-    if (chat) { setActiveChatId(chatId); setMessages(chat.messages); setSessionCost(0); }
+    if (chat) { setActiveChatId(chatId); setMessages(recoverInterruptedMessages(chat.messages, interruptedReplyText(lang))); setSessionCost(0); }
     if (window.innerWidth < 768) setSidebarOpen(false);
   };
 
   const deleteChat = (chatId: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (activeChatId === chatId) {
+      requestIdRef.current += 1;
+      activeRequestRef.current?.abort();
+      activeRequestRef.current = null;
+      setIsLoading(false); setAbortController(null); setSessionCost(0);
+      setActiveChatId(null); setMessages([]);
+    }
     setChats(prev => prev.filter(c => c.id !== chatId));
-    if (activeChatId === chatId) { setActiveChatId(null); setMessages([]); }
   };
 
   const MAX_IMAGE_EDGE = 1568; // оптимальный длинный край для vision-моделей Claude — большие фото Claude всё равно сначала уменьшит
@@ -639,7 +705,9 @@ export default function NauryzAI() {
     }
     const userMsg: Message = { id: Date.now().toString(), role: 'user', content: content || (pendingVideo ? '🎥 Видео' : '📸 Фото'), image: pendingImage || undefined, frames: pendingVideo?.frames, videoPreview: pendingVideo?.preview, timestamp: new Date() };
     // Retry replaces the last transport error and reuses the existing user message.
-    const newMsgs = retry ? messagesForRetry(messages, true) : [...messages, userMsg];
+    const carriedCostUsd = retry ? messages[messages.length - 1]?.costUsd : undefined;
+    // Keep known charges on the reused question too, including a reload before response headers.
+    const newMsgs = retry ? messagesForRetry(messages, true).map((m, i, all) => i === all.length - 1 && m.role === 'user' && carriedCostUsd !== undefined ? { ...m, retryCostUsd: carriedCostUsd } : m) : [...messages, userMsg];
     setMessages(newMsgs); setInput(''); setPendingImage(null); setPendingVideo(null); setIsLoading(true);
     if (messages.length === 0) setChats(prev => prev.map(c => c.id === chatId ? { ...c, title: content?.slice(0, 35) || 'Чат' } : c));
     const ac = new AbortController();
@@ -661,7 +729,7 @@ export default function NauryzAI() {
       const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: apiMsgs }), signal: ac.signal });
       const body = requireStreamBody(res);
       let text2 = ''; aid = (Date.now() + 1).toString();
-      updateMessages(prev => [...prev, { id: aid, role: 'assistant', content: '', timestamp: new Date() }]);
+      updateMessages(prev => [...prev, { id: aid, role: 'assistant', content: '', pending: true, costUsd: carriedCostUsd, timestamp: new Date() }]);
       text2 = await readChatStream(body, ac.signal, received => {
         text2 = received;
         updateMessages(prev => prev.map(m => m.id === aid ? { ...m, content: visibleStreamText(received) } : m));
@@ -684,21 +752,32 @@ export default function NauryzAI() {
       }
       const firstMarker = firstControlMarker(text2);
       const plainContent = firstMarker >= 0 ? text2.slice(0, firstMarker) : text2;
-      if (ei >= 0 || ci < 0) throw new Error('Stream interrupted');
-      if (ci >= 0) { try { const { costUsd } = JSON.parse(text2.slice(ci + '\n___COST___'.length)); updateMessages(prev => prev.map(m => m.id === aid ? { ...m, costUsd } : m)); if (isCurrentRequest()) setSessionCost(p => p + costUsd); } catch {} }
-      updateMessages(prev => prev.map(m => m.id === aid ? { ...m, content: plainContent, diagnosis, clarify } : m));
-      setChats(prev => prev.map(c => c.id === chatId ? { ...c, messages: [...newMsgs, { id: aid, role: 'assistant' as const, content: plainContent, diagnosis, clarify, timestamp: new Date() }] } : c));
+      const costUsd = streamCostUsd(text2);
+      const totalCostUsd = costUsd === undefined ? carriedCostUsd : (carriedCostUsd ?? 0) + costUsd;
+      if (!isCurrentRequest()) return;
+      if (costUsd !== undefined) {
+        setSessionCost(p => p + costUsd);
+        updateMessages(prev => prev.map(m => m.id === aid ? { ...m, costUsd: totalCostUsd } : m));
+      }
+      // Usage is independent of completion: a truncated reply can still incur a charge.
+      if (ei >= 0 || ci < 0) throw new Error(isIncompleteReply(text2) ? 'Response incomplete' : 'Stream interrupted');
+      // Use one final record for the visible reply and persisted chat, including zero cost.
+      const assistantMsg: Message = { id: aid, role: 'assistant', content: plainContent, diagnosis, clarify, costUsd: totalCostUsd, timestamp: new Date() };
+      updateMessages(prev => prev.map(m => m.id === aid ? assistantMsg : m));
+      setChats(prev => prev.map(c => c.id === chatId ? { ...c, messages: [...newMsgs, assistantMsg] } : c));
     } catch (err: any) {
       // A stream can fail after the placeholder exists. Update it instead of adding a duplicate reply.
       if (aid) {
         const cancelled = err?.name === 'AbortError' || ac.signal.aborted;
-        const content = cancelled
+        const content = err?.message === 'Response incomplete'
+          ? (lang === 'kk' ? 'Жауап толық аяқталмады. Оны толық кеңес деп қабылдамаңыз. Қаласаңыз, қайта жіберіңіз.' : 'Ответ не завершён. Не считайте его полной рекомендацией. При желании повторите запрос.')
+          : cancelled
           ? (lang === 'kk' ? 'Жауап тоқтатылды.' : 'Ответ остановлен.')
           : (lang === 'kk' ? 'Желіде немесе жауап ағынында қате болды. Қайталап көріңіз.' : 'Ошибка сети или потока ответа. Попробуйте ещё раз.');
-        updateMessages(prev => prev.map(m => m.id === aid ? { ...m, content, transportError: !cancelled } : m));
+        updateMessages(prev => prev.map(m => m.id === aid ? { ...m, content, pending: false, transportError: true } : m));
         return;
       }
-      if (err.name !== 'AbortError') updateMessages(prev => [...prev, { id: Date.now().toString(), role: 'assistant', content: lang === 'kk' ? 'Желі қатесі. Қайталап көріңіз.' : 'Ошибка сети. Попробуйте ещё раз.', transportError: true, timestamp: new Date() }]);
+      if (err.name !== 'AbortError') updateMessages(prev => [...prev, { id: Date.now().toString(), role: 'assistant', content: lang === 'kk' ? 'Желі қатесі. Қайталап көріңіз.' : 'Ошибка сети. Попробуйте ещё раз.', transportError: true, costUsd: carriedCostUsd, timestamp: new Date() }]);
     } finally {
       if (isCurrentRequest()) {
         activeRequestRef.current = null;
@@ -717,28 +796,26 @@ export default function NauryzAI() {
     activeRequestRef.current?.abort();
     activeRequestRef.current = null;
     setAbortController(null); setIsLoading(false);
-    setMessages(prev => {
-      const last = prev[prev.length - 1];
-      if (!last || last.role !== 'assistant' || last.content) return prev;
-      return [...prev.slice(0, -1), { ...last, content: lang === 'kk' ? 'Жауап тоқтатылды.' : 'Ответ остановлен.' }];
-    });
+    setMessages(prev => recoverInterruptedMessages(prev, interruptedReplyText(lang)));
   };
 
   // "Норма корма для бройлеров" — живой калькулятор в чате, а не запрос к API
   // (design_handoff README: "implement as real client-side state bound to number inputs").
-  const askQuickQuestion = (s: { id: string; text: string }) => {
-    if (s.id !== 'feed') { sendMessage(s.text); return; }
+  const askQuickQuestion = (s: { id: string; text: string; textKk?: string }) => {
+    if (isLoading) return;
+    const question = lang === 'kk' ? s.textKk || s.text : s.text;
+    if (s.id !== 'feed') { sendMessage(question); return; }
     let chatId = activeChatId;
     if (!chatId) {
       const id = Date.now().toString();
-      setChats(prev => [...prev, { id, title: s.text, messages: [], createdAt: new Date() }]);
+      setChats(prev => [...prev, { id, title: question, messages: [], createdAt: new Date() }]);
       setActiveChatId(id); chatId = id;
     }
-    const userMsg: Message = { id: Date.now().toString(), role: 'user', content: s.text, timestamp: new Date() };
+    const userMsg: Message = { id: Date.now().toString(), role: 'user', content: question, timestamp: new Date() };
     const calcMsg: Message = { id: (Date.now() + 1).toString(), role: 'assistant', content: '', isCalcCard: true, timestamp: new Date() };
     const newMsgs = [...messages, userMsg, calcMsg];
     setMessages(newMsgs);
-    if (messages.length === 0) setChats(prev => prev.map(c => c.id === chatId ? { ...c, title: s.text } : c));
+    if (messages.length === 0) setChats(prev => prev.map(c => c.id === chatId ? { ...c, title: question } : c));
     setChats(prev => prev.map(c => c.id === chatId ? { ...c, messages: newMsgs } : c));
   };
 
@@ -753,12 +830,16 @@ export default function NauryzAI() {
   const isAwaitingReply = isLoading && lastMsg?.role === 'user';
   const isAnalyzingPhoto = !!(pendingSourceMsg?.image || pendingSourceMsg?.frames);
   const ui = UI[lang];
+  const design = WORKSPACE_COPY[lang];
+  const topicIcons = [Activity, Feather, Wheat, ShieldCheck];
 
   const Composer = (
+    <div className="composer-area">
     <div className="composer-wrap">
       <div className="composer">
         <textarea
           ref={textareaRef} value={input} rows={1}
+          aria-label={design.question}
           onChange={e => { setInput(e.target.value); e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'; }}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
           placeholder={ui.inputPlaceholder}
@@ -773,60 +854,70 @@ export default function NauryzAI() {
           : <button className="c-send" onClick={() => sendMessage()} disabled={!input.trim() && !pendingImage && !pendingVideo} aria-label={ui.ariaSend}><Send size={16} strokeWidth={2.75} /></button>}
       </div>
     </div>
+    <div className="composer-footnote"><span>{design.composerHint}</span><span className="keyboard-hint">{design.keyboard}</span></div>
+    </div>
   );
 
   return (
     <>
-      <div className="layout" style={{ ...themeVars(darkMode), position: 'relative' }}>
-        <div className="ornament-layer" style={{ backgroundImage: ornamentBg(darkMode) }} />
+      <div className={`layout workspace-v2 ${darkMode ? 'theme-dark' : ''}`} style={{ ...themeVars(darkMode), position: 'relative' }}>
         {sidebarOpen && <div className="sb-overlay" onClick={() => setSidebarOpen(false)} />}
 
         {/* SIDEBAR */}
-        <div className={`sidebar ${sidebarOpen ? '' : 'closed'}`}>
+        <aside aria-label={ui.historySection} className={`sidebar ${sidebarOpen ? '' : 'closed'}`}>
           <div className="sb-brand">
-            <div className="sb-brand-icon"><Logo size={19} /></div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="sb-brand-name">Nauryz AI</div>
-              <div className="sb-brand-sub">{ui.subtitle}</div>
+              <Logo className="sb-brand-logo" />
+              <div className="sb-brand-sub"><span className="brand-ai-tag">AI</span>{ui.subtitle}</div>
             </div>
             <button className="sb-hide-btn" onClick={() => setSidebarOpen(false)} aria-label={ui.ariaHideHistory}><ChevronLeft size={16} strokeWidth={2.75} /></button>
           </div>
 
           <button className="sb-new" onClick={createNewChat}><Plus size={14} strokeWidth={2.75} />{ui.newChat}</button>
-
+          <div className="sb-current"><MessageSquare size={17} aria-hidden="true" /><span>{design.assistant}</span><span className="nav-dot" /></div>
+          <button className="sb-tool" onClick={() => setShowFeedCalc(true)}><Calculator size={17} aria-hidden="true" />{ui.feedCalcBtn}<ArrowUpRight size={15} aria-hidden="true" /></button>
           <div className="sb-section-label">{ui.historySection}</div>
           <div className="sb-chats">
-            {chats.length === 0 && <div style={{ padding: '12px 10px', fontSize: 11, color: 'var(--color-neutral-500)', textAlign: 'center' }}>{ui.noChats}</div>}
+            {chats.length === 0 && <div style={{ padding: '12px 10px', fontSize: 11, color: '#abc1a4', textAlign: 'center' }}>{ui.noChats}</div>}
             {chats.slice().reverse().map(chat => {
               const lastMsg = chat.messages[chat.messages.length - 1];
               return (
-                <div key={chat.id} className={`chat-row ${chat.id === activeChatId ? 'act' : ''}`} onClick={() => switchChat(chat.id)}>
-                  <div className="chat-row-title">{chat.title}</div>
-                  <div className="chat-row-snippet">{lastMsg?.diagnosis?.inspection.slice(0, 40) || lastMsg?.content.slice(0, 40) || ''}</div>
-                  <div className="chat-row-date">{formatChatDate(chat.createdAt, lang)}</div>
+                <div key={chat.id} className={`chat-row ${chat.id === activeChatId ? 'act' : ''}`}>
+                  <button className="chat-open" aria-current={chat.id === activeChatId ? 'page' : undefined} onClick={() => switchChat(chat.id)}>
+                    <span className="chat-row-title">{chat.title}</span>
+                    <span className="chat-row-snippet">{lastMsg?.diagnosis?.inspection.slice(0, 40) || lastMsg?.content.slice(0, 40) || ''}</span>
+                    <span className="chat-row-date">{formatChatDate(chat.createdAt, lang)}</span>
+                  </button>
                   <button className="chat-del" onClick={e => deleteChat(chat.id, e)} aria-label={ui.ariaDeleteChat}><X size={12} strokeWidth={2.75} /></button>
                 </div>
               );
             })}
           </div>
 
+          <div className="sb-note"><ShieldCheck size={18} aria-hidden="true" /><p>{design.sidebarNote}</p><span>{design.local}</span></div>
           <div className="sb-footer">
             <div className="sb-avatar">Ф</div>
             <span className="sb-footer-label">{ui.farmer}</span>
             {sessionCost > 0 && <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--color-neutral-500)' }}>${sessionCost.toFixed(4)}</span>}
           </div>
-        </div>
+        </aside>
 
         {/* MAIN */}
-        <div className="main">
+        <main className="main">
+          {historyError && <div role="alert" style={{ padding: '10px 16px', background: 'var(--color-neutral-100)', color: 'var(--color-neutral-900)', borderBottom: '1px solid var(--color-neutral-300)' }}>
+            {historyError === 'read'
+              ? (lang === 'kk' ? 'Тарих жүктелмеді. Бұрынғы деректер қайта жазылмады; жаңа өзгерістер сақталмайды.' : 'Не удалось загрузить историю. Старые данные не перезаписаны; новые изменения не сохраняются.')
+              : (lang === 'kk' ? 'Чат тарихы сақталмады. Терезені жаппаңыз: қайта жүктегенде соңғы хабарлар жоғалуы мүмкін.' : 'История чата не сохранена. Не закрывайте окно: после перезагрузки последние сообщения могут быть потеряны.')}
+          </div>}
           <div className="topbar">
             {!sidebarOpen && <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label={ui.ariaShowHistory}><Menu size={16} strokeWidth={2.75} /></button>}
-            <div className="topbar-title">{isEmpty ? ui.newChatTitle : (messages[0]?.content || ui.chatFallback)}</div>
+            {!sidebarOpen && <Logo className="topbar-logo" />}
+            <div className="topbar-context"><span>{design.workspace}</span><div className="topbar-title">{isEmpty ? design.assistant : (messages[0]?.content || ui.chatFallback)}</div></div>
             <div className="topbar-spacer" />
-            <button className={`pill-btn ${searchMode ? 'on' : ''}`} onClick={() => setSearchMode(!searchMode)} title={searchMode ? ui.searchOn : ui.searchOff}>
+            <button className={`pill-btn ${searchMode ? 'on' : ''}`} onClick={() => setSearchMode(!searchMode)} aria-label={searchMode ? ui.searchOn : ui.searchOff} aria-pressed={searchMode} title={searchMode ? ui.searchOn : ui.searchOff}>
               <Globe size={14} strokeWidth={2.75} /><span className="pill-btn-label">{searchMode ? ui.searchOn : ui.searchOff}</span>
             </button>
-            <button className="pill-btn" onClick={() => setShowFeedCalc(true)} title={ui.feedCalcBtn}>
+            <button className="pill-btn topbar-calculator" onClick={() => setShowFeedCalc(true)} aria-label={ui.feedCalcBtn} title={ui.feedCalcBtn}>
               <Calculator size={14} strokeWidth={2.75} /><span className="pill-btn-label">{ui.feedCalcBtn}</span>
             </button>
             <button className="icon-btn" onClick={() => setDarkMode(d => !d)} aria-label={ui.ariaTheme}>
@@ -834,28 +925,42 @@ export default function NauryzAI() {
             </button>
             <button className="icon-btn lang-btn" onClick={() => setLang(l => l === 'ru' ? 'kk' : 'ru')} aria-label="Language">{ui.langToggle}</button>
           </div>
+          {demoMode && <div className="demo-strip" role="status"><span className="demo-dot" /><strong>{design.demo}</strong><span className="demo-detail">{design.demoDetail}</span></div>}
 
           <div className="content">
             {isEmpty ? (
               <div className="empty">
-                <div className="empty-badge"><Logo size={34} strokeWidth={2.5} /></div>
-                <h2 className="empty-heading">{ui.emptyHeading}</h2>
-                <p className="empty-sub">{ui.emptySubtitle}</p>
+                <div className="welcome-hero">
+                  <div className="welcome-copy"><div className="hero-eyebrow"><span />{design.eyebrow}</div>
+                    <h1 className="empty-heading">{design.title}<br /><span>{design.titleAccent}</span></h1>
+                    <p className="empty-sub">{design.description}</p>
+                    <div className="hero-languages"><span>RU</span><span>ҚАЗ</span><span>NAURYZ AI</span></div>
+                  </div>
+                  <div className="field-note"><div className="note-top"><Feather size={23} aria-hidden="true" /><span>01 / NAURYZ</span></div><h2>{design.noteTitle}</h2>
+                    <ol>{design.noteItems.map((item, i) => <li key={item}><span>0{i + 1}</span>{item}</li>)}</ol>
+                    <div className="note-foot"><ShieldCheck size={15} aria-hidden="true" />{design.noteFoot}</div>
+                  </div>
+                </div>
+                <div className="topics-heading"><h2>{design.start}</h2><span>{design.startSub}</span></div>
                 <div className="quick-grid">
-                  {SUGGESTIONS.map((s, i) => (
+                  {SUGGESTIONS.slice(0, 4).map((s, i) => {
+                    const TopicIcon = topicIcons[i];
+                    return (
                     <button key={s.id} className="quick-card" style={{ animationDelay: `${i * 0.06}s` }} onClick={() => askQuickQuestion(s)}>
-                      <span className="quick-emoji">{s.emoji}</span>
+                      <span className="quick-card-top"><span className={`topic-icon topic-${i}`}><TopicIcon size={22} aria-hidden="true" /></span><ArrowUpRight size={17} aria-hidden="true" /></span>
+                      <span className="quick-category">{design.categories[i]}</span>
                       <span className="quick-text">{lang === 'kk' ? s.textKk : s.text}</span>
                     </button>
-                  ))}
+                  ); })}
                 </div>
+                <div className="more-topics"><span>{design.more}</span>{SUGGESTIONS.slice(4).map(s => <button key={s.id} onClick={() => askQuickQuestion(s)}>{lang === 'kk' ? s.textKk : s.text}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>
               </div>
             ) : (
               <div className="feed">
                 <div className="feed-inner">
                   {messages.map(msg => (
                     <div key={msg.id} className={`row ${msg.role}`}>
-                      {msg.role === 'assistant' && <div className="a-avatar"><Logo size={16} strokeWidth={3} /></div>}
+                      {msg.role === 'assistant' && <div className="a-avatar"><Logo decorative /></div>}
                       <div className="bubble-col">
                         {msg.role === 'user' ? (
                           <>
@@ -886,7 +991,7 @@ export default function NauryzAI() {
                         ) : (
                           <div className="a-card">{renderMarkdown(msg.content)}</div>
                         )}
-                        {msg.transportError && !isLoading && (
+                        {msg.transportError && msg.id === lastMsg?.id && !isLoading && (
                           <button className="pill-btn" style={{ marginTop: 8 }} onClick={retryLastMessage}>
                             {lang === 'kk' ? 'Қайталау' : 'Повторить'}
                           </button>
@@ -900,7 +1005,7 @@ export default function NauryzAI() {
                   ))}
                   {isAwaitingReply && (
                     <div className="row assistant">
-                      <div className="a-avatar"><Logo size={16} strokeWidth={3} /></div>
+                      <div className="a-avatar"><Logo decorative /></div>
                       {isAnalyzingPhoto ? (
                         <div className="analyzing-card">
                           <div className="analyzing-title">📸 Анализирую фото…</div>
@@ -923,7 +1028,7 @@ export default function NauryzAI() {
           {pendingVideo && !isExtractingVideo && <div className="preview"><video src={pendingVideo.preview} /><span className="preview-label">🎥 Видео ({pendingVideo.frames.length} кадров)</span><button className="preview-rm" onClick={() => setPendingVideo(null)} aria-label="Убрать"><X size={16} strokeWidth={2.75} /></button></div>}
 
           {Composer}
-        </div>
+        </main>
       </div>
 
       {showFeedCalc && <FeedCalcModal onClose={() => setShowFeedCalc(false)} ui={ui} />}

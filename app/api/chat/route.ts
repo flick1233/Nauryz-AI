@@ -1,9 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { NextRequest } from 'next/server';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { buildChatContext } from '@/lib/chat-context';
+import { buildChatContext, buildTextSystemPrompt, HEALTH_ASSESSMENT_RULES } from '@/lib/chat-context';
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0 });
 
 // Ленивая инициализация: RAG по базе знаний — опциональная фича, её отсутствие
 // не должно валить весь чат (в т.ч. фото-запросы, которые Supabase не используют).
@@ -21,7 +21,7 @@ function getSupabase() {
 const MODEL_VISION = process.env.ANTHROPIC_MODEL_VISION || 'claude-sonnet-5';
 const MODEL_TEXT = process.env.ANTHROPIC_MODEL_TEXT || 'claude-haiku-4-5-20251001';
 
-const SAFETY_LANGUAGE = `Treat every health assessment as preliminary, not a final diagnosis. Do not invent or display confidence percentages. Do not require a specific medication or dosage: only give a dose when the user provides a veterinary prescription or official product label, and otherwise advise a veterinarian. Keep emergency signs and safe isolation/hygiene guidance. Answer in the user's language.`;
+const SAFETY_LANGUAGE = `Treat every health assessment as preliminary, not a final diagnosis. Do not invent or display confidence percentages. Do not require a specific medication or dosage: only give a dose when the user provides a veterinary prescription or official product label, and otherwise advise a veterinarian. Keep emergency signs and safe isolation/hygiene guidance. Answer in the user's language.\n\n${HEALTH_ASSESSMENT_RULES}`;
 
 const SYSTEM_PROMPT_BASE = `Ты — Nauryz AI, профессиональный агро-ассистент и аналитик для казахстанских фермеров.
 
@@ -46,49 +46,7 @@ const DIFFERENTIAL_DIAGNOSIS_RULES = `ДИФФЕРЕНЦИАЛЬНАЯ ДИАГ�
 // возраст/ногу/позу/условия, а не мгновенный диагноз — это реальное поведение бэкенда,
 // не заскриптованное в дизайне. Модель сама решает, хватает ли деталей; если нет — отвечает
 // JSON вместо обычной markdown-структуры (см. buildClarifyMsg в прототипе за форму данных).
-const CLARIFY_JSON_INSTRUCTIONS = `ЕСЛИ ВОПРОС КАСАЕТСЯ ЗДОРОВЬЯ ЖИВОТНОГО, но в описании не хватает ключевых деталей для уверенного диагноза (возраст животного, какая именно нога/часть тела/симптом, как давно началось, условия содержания) — НЕ угадывай диагноз. Вместо обычного текстового ответа верни ТОЛЬКО валидный JSON (без markdown, без \`\`\`, без текста до/после) в такой структуре:
-{
-  "type": "clarify",
-  "title": "короткий заголовок проблемы, напр. 'Хромота у курицы — срочная диагностика'",
-  "intro": "1-2 предложения: почему важны детали, что нужно уточнить или прислать фото/видео",
-  "groups": [{"heading": "напр. Возраст птицы", "itemsText": "конкретные варианты/вопросы одной строкой"}],
-  "causesPreview": ["Диагноз 1 — краткий узнаваемый признак", "Диагноз 2 — краткий признак"],
-  "closing": "призыв прислать фото/видео или ответить текстом на вопросы выше"
-}
-Дай 3-5 groups (возраст, локализация симптома, поза/поведение, другие признаки, условия содержания — адаптируй под тему) и 3-5 causesPreview (вероятные направления по убыванию вероятности).
-Если деталей УЖЕ достаточно (или тема не про здоровье животного, например экономика/тренды/субсидии) — НЕ используй JSON, отвечай обычным текстом в структуре ниже.`;
 
-const TEXT_FORMAT_INSTRUCTIONS = `${CLARIFY_JSON_INSTRUCTIONS}
-
-ПРИ АНАЛИЗЕ ОПИСАНИЯ СИМПТОМОВ ЖИВОТНОГО (когда деталей достаточно) — отвечай строго в этой структуре:
-
-🔍 ОСМОТР: подробно перескажи и уточни, что описал фермер.
-
-⚠️ СИМПТОМЫ: маркированный список конкретных отклонений от нормы.
-
-🩺 ВЕРОЯТНЫЕ ПРИЧИНЫ: перечисли 2-4 наиболее вероятных диагноза/причины по убыванию вероятности, для каждой — короткое обоснование. Если картина неоднозначна — честно скажи об этом.
-
-${DIFFERENTIAL_DIAGNOSIS_RULES}
-
-💊 РЕКОМЕНДАЦИИ: конкретные препараты, дозировки, сроки лечения и изоляции; изменения в кормлении/содержании; меры по дезинфекции птичника.
-
-👨‍⚕️ КОГДА ОБРАЩАТЬСЯ К ВЕТЕРИНАРУ: да/нет и почему — укажи тревожные признаки (например, массовый падёж, кровь, судороги), при которых промедление опасно и нужен очный осмотр специалиста немедленно.
-
-🔮 ПРОФИЛАКТИКА: как предотвратить повторение в стаде.
-
-ПРИ ЭКОНОМИЧЕСКИХ ВОПРОСАХ (себестоимость, рентабельность, бизнес-план):
-📊 ТЕКУЩАЯ СИТУАЦИЯ: анализ данных
-💰 РАСЧЁТЫ: конкретные цифры в тенге
-📈 ПРОГНОЗ: что будет через 6-12 месяцев на основе трендов
-✅ РЕКОМЕНДАЦИИ: конкретные шаги для фермера
-
-ПРИ ВОПРОСАХ О ТЕНДЕНЦИЯХ И БУДУЩЕМ:
-🌍 МИРОВОЙ ТРЕНД: что происходит в мире
-🇰🇿 КАЗАХСТАН: как это касается местных фермеров
-📅 ПРОГНОЗ НА 1-3 ГОДА: обоснованное предположение
-💡 ЧТО ДЕЛАТЬ СЕЙЧАС: практический совет
-
-ВАЖНО: Всегда давай конкретные цифры, дозы, сроки. Избегай общих фраз. Если не знаешь точно — скажи и предложи обратиться к специалисту.`;
 
 // Vision-ответы рендерятся как структурированная карточка диагноза в интерфейсе
 // (design_handoff_nauryz_ai/README.md, раздел 4b) — нужен строгий JSON, не markdown.
@@ -116,12 +74,13 @@ ${DIFFERENTIAL_DIAGNOSIS_RULES}`;
 // падает с "expected 384 dimensions, not 1536" и поиск молча возвращает пусто.
 const EMBEDDING_DIMENSIONS = 384;
 
-async function getEmbedding(text: string): Promise<number[] | null> {
+async function getEmbedding(text: string, signal: AbortSignal): Promise<number[] | null> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return null;
   try {
     const response = await fetch('https://api.openai.com/v1/embeddings', {
       method: 'POST',
+      signal,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
@@ -135,11 +94,11 @@ async function getEmbedding(text: string): Promise<number[] | null> {
   }
 }
 
-async function searchKnowledge(query: string): Promise<string> {
+async function searchKnowledge(query: string, signal: AbortSignal): Promise<string> {
   try {
     const db = getSupabase();
     if (!db) return '';
-    const embedding = await getEmbedding(query);
+    const embedding = await getEmbedding(query, signal);
     if (!embedding) return '';
     // 0.35 откалиброван вручную на реальных cosine-similarity исходной базы +
     // FAO-контента после перехода на text-embedding-3-small(dimensions:384) —
@@ -149,7 +108,7 @@ async function searchKnowledge(query: string): Promise<string> {
       query_embedding: embedding,
       match_count: 4,
       match_threshold: 0.35,
-    });
+    }).abortSignal(signal);
     if (error || !data || data.length === 0) return '';
     console.log(`[rag] "${query.slice(0, 60)}" -> ${data.map((c: any) => `${c.chunk_id}(${c.similarity?.toFixed(2)})`).join(', ')}`);
     const context = data
@@ -222,6 +181,8 @@ function parseClarifyJson(raw: string): {
 }
 
 const MOCK_CHAT_MODE = process.env.NAURYZ_CHAT_MODE === 'mock';
+// Explicit test-only isolation. When enabled, no request may enter the RAG path.
+const RAG_DISABLED = process.env.NAURYZ_DISABLE_RAG === '1';
 
 function mockChatResponse(messages: any[]): Response {
   const last = messages[messages.length - 1];
@@ -288,10 +249,13 @@ export async function POST(req: NextRequest) {
     const hasMedia = lastMessage?.image || lastMessage?.frames;
     // RAG работает и для фото/видео, если фермер приложил текст к снимку
     // (README раздел 4, пункт 2b) — иначе для чистого фото без текста запрос пустой, RAG пропускаем.
-    const ragContext = queryText ? await searchKnowledge(queryText) : '';
+    const ragContext = !RAG_DISABLED && queryText ? await searchKnowledge(queryText, req.signal) : '';
+    if (req.signal.aborted) return new Response(null, { status: 499 });
 
     const model = hasMedia ? MODEL_VISION : MODEL_TEXT;
-    const systemPromptText = SYSTEM_PROMPT_BASE + '\n\n' + (hasMedia ? VISION_JSON_INSTRUCTIONS : TEXT_FORMAT_INSTRUCTIONS) + '\n\n' + SAFETY_LANGUAGE;
+    const systemPromptText = hasMedia
+      ? SYSTEM_PROMPT_BASE + '\n\n' + VISION_JSON_INSTRUCTIONS + '\n\n' + SAFETY_LANGUAGE
+      : buildTextSystemPrompt(safeMessages);
 
     // Статичный промпт кэшируется (ephemeral, ~5 мин TTL) и переиспользуется между запросами
     // всех пользователей — RAG-контекст динамический, поэтому идёт отдельным, некэшируемым блоком.
@@ -323,23 +287,50 @@ export async function POST(req: NextRequest) {
       return { role: msg.role, content: msg.content };
     });
 
-    const stream = await client.messages.stream({
+    const generationAbort = new AbortController();
+    let stream: ReturnType<typeof client.messages.stream> | undefined;
+    let closeResponse = () => {};
+    let cancelled = false;
+    const cancelGeneration = () => {
+      if (!cancelled) {
+        cancelled = true;
+        generationAbort.abort();
+        stream?.abort();
+      }
+      closeResponse();
+    };
+    const cleanup = () => req.signal.removeEventListener('abort', cancelGeneration);
+    req.signal.addEventListener('abort', cancelGeneration, { once: true });
+    if (req.signal.aborted) { cancelGeneration(); cleanup(); return new Response(null, { status: 499 }); }
+    try {
+    stream = client.messages.stream({
       model,
       max_tokens: hasMedia ? 3072 : 2048,
       system,
       messages: anthropicMessages,
-    });
+    }, { signal: generationAbort.signal, maxRetries: 0 });
+    } catch (error) { cleanup(); throw error; }
+    const providerStream = stream;
 
     const rates = MODEL_RATES[model] ?? MODEL_RATES['claude-haiku-4-5-20251001'];
     const encoder = new TextEncoder();
 
+    let closed = false;
     const readable = new ReadableStream({
-      async start(controller) {
+      async start(rawController) {
+        // Cancel/abort/error may race. Never enqueue or close an already cancelled response.
+        const controller = {
+          enqueue: (chunk: Uint8Array) => { if (!closed && !generationAbort.signal.aborted) rawController.enqueue(chunk); },
+          close: () => { if (!closed) { closed = true; rawController.close(); } },
+        };
+        closeResponse = () => controller.close();
         try {
+        if (generationAbort.signal.aborted) { controller.close(); return; }
         let inputTokens = 0;
         let outputTokens = 0;
         let cacheCreationTokens = 0;
         let cacheReadTokens = 0;
+        let stopReason: string | null = null;
         // Vision-ответы — строгий JSON для карточки диагноза: не стримим по токену
         // (частичный JSON бесполезен интерфейсу), копим целиком и парсим после.
         // Текст обычно стримится как есть, НО модель может вместо этого решить выдать
@@ -349,7 +340,8 @@ export async function POST(req: NextRequest) {
         let buffered = '';
         let jsonModeDecided = false;
         let isJsonMode = false;
-        for await (const chunk of stream) {
+        for await (const chunk of providerStream) {
+          if (generationAbort.signal.aborted) break;
           if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
             const text = chunk.delta.text;
             if (hasMedia) {
@@ -376,9 +368,14 @@ export async function POST(req: NextRequest) {
             cacheCreationTokens = chunk.message.usage.cache_creation_input_tokens ?? 0;
             cacheReadTokens = chunk.message.usage.cache_read_input_tokens ?? 0;
           }
-          if (chunk.type === 'message_delta') outputTokens = chunk.usage.output_tokens;
+          if (chunk.type === 'message_delta') {
+            outputTokens = chunk.usage.output_tokens;
+            if (chunk.delta.stop_reason) stopReason = chunk.delta.stop_reason;
+          }
         }
-        if (hasMedia) {
+        if (generationAbort.signal.aborted) { controller.close(); return; }
+        const incomplete = stopReason !== 'end_turn' && stopReason !== 'stop_sequence';
+        if (!incomplete && hasMedia) {
           try {
             const diagnosis = parseDiagnosisJson(buffered);
             controller.enqueue(encoder.encode(`\n___DIAGNOSIS___${JSON.stringify(diagnosis)}`));
@@ -386,7 +383,7 @@ export async function POST(req: NextRequest) {
             console.error('[chat] vision JSON parse failed, falling back to raw text:', (e as Error).message, buffered.slice(0, 300));
             controller.enqueue(encoder.encode(buffered));
           }
-        } else if (isJsonMode) {
+        } else if (!incomplete && isJsonMode) {
           try {
             const clarify = parseClarifyJson(buffered);
             controller.enqueue(encoder.encode(`\n___CLARIFY___${JSON.stringify(clarify)}`));
@@ -394,7 +391,7 @@ export async function POST(req: NextRequest) {
             console.error('[chat] clarify JSON parse failed, falling back to raw text:', (e as Error).message, buffered.slice(0, 300));
             controller.enqueue(encoder.encode(buffered));
           }
-        } else if (!jsonModeDecided && buffered) {
+        } else if (!incomplete && !jsonModeDecided && buffered) {
           // Стрим закончился, а решение о формате так и не приняли (буфер был весь
           // из пробелов) — на всякий случай отдать накопленное, а не потерять его.
           controller.enqueue(encoder.encode(buffered));
@@ -408,17 +405,22 @@ export async function POST(req: NextRequest) {
           `[chat] model=${model} input=${inputTokens} output=${outputTokens} cache_write=${cacheCreationTokens} cache_read=${cacheReadTokens} cost=$${costUsd.toFixed(5)}`
         );
         controller.enqueue(encoder.encode(`\n___COST___${JSON.stringify({ inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens, costUsd })}`));
+        if (incomplete) controller.enqueue(encoder.encode('\n___ERROR___' + JSON.stringify({ error: 'response_incomplete' })));
         controller.close();
         } catch (error) {
-          console.error('Chat stream error:', error);
-          controller.enqueue(encoder.encode('\n___ERROR___' + JSON.stringify({ error: 'stream_interrupted' })));
+          if (!generationAbort.signal.aborted) {
+            console.error('Chat stream error:', error);
+            controller.enqueue(encoder.encode('\n___ERROR___' + JSON.stringify({ error: 'stream_interrupted' })));
+          }
           controller.close();
-        }
+        } finally { cleanup(); }
       },
+      cancel() { closed = true; cancelGeneration(); cleanup(); },
     });
 
     return new Response(readable, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   } catch (error: any) {
+    if (req.signal.aborted) return new Response(null, { status: 499 });
     console.error('Chat API error:', error);
     return new Response(JSON.stringify({ error: error.message || 'Ошибка сервера' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
   }
