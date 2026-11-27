@@ -32,3 +32,49 @@ export function parseClarifyJson(raw: string): ClarifyResponse {
   return { title: data.title, intro: data.intro, groups: data.groups,
     causesPreview: data.causesPreview, closing: data.closing };
 }
+
+/** Start of an explicitly typed clarify object, optionally inside a ```json fence. */
+const EMBEDDED_START = /(?:```(?:json)?\s*)?\{\s*"type"\s*:\s*"clarify"/i;
+
+/** Index where an embedded clarify card begins, or -1. Used to hide raw JSON while streaming. */
+export function embeddedClarifyStart(text: string): number {
+  const match = EMBEDDED_START.exec(text);
+  return match ? match.index : -1;
+}
+
+/** End index (exclusive) of the balanced JSON object starting at `start`, or -1. */
+function objectEnd(text: string, start: number): number {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === '\\') i++;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+/**
+ * The model sometimes wraps a clarify card in prose ("Мне нужны уточнения: {...} Тревожные
+ * признаки: ..."). Recover the card when it is explicitly typed and has the exact schema;
+ * the surrounding prose is returned as `note` so safety text (urgent signs) is not lost.
+ * Callers must skip this for literal/code requests (preserveLiteralResponse).
+ */
+export function extractEmbeddedClarify(text: string): { clarify: ClarifyResponse; note: string } | null {
+  const start = embeddedClarifyStart(text);
+  if (start < 0) return null;
+  const brace = text.indexOf('{', start);
+  const end = objectEnd(text, brace);
+  if (end < 0) return null;
+  let clarify: ClarifyResponse;
+  try { clarify = parseClarifyJson(text.slice(brace, end)); } catch { return null; }
+  const before = text.slice(0, start).trim();
+  const after = text.slice(end).replace(/^\s*```/, '').trim();
+  // A lead-in that only announces the card ("...несколько уточнений:") is redundant next to it.
+  const note = [before.endsWith(':') ? '' : before, after].filter(Boolean).join('\n\n');
+  return { clarify, note };
+}

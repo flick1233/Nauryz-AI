@@ -142,3 +142,4 @@
   .workspace-v2 .topbar-spacer { display: none; }
   .workspace-v2 .topbar .icon-btn, .workspace-v2 .topbar .pill-btn { flex-shrink: 0; }
 }
+.workspace-v2 .clarify-note { margin-top: 10px; }

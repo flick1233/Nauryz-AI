@@ -806,11 +806,17 @@ export default function NauryzAI() {
         try { diagnosis = JSON.parse(text2.slice(di + '\n___DIAGNOSIS___'.length, afterMarker(di))); } catch {}
       }
       let clarify: ClarifyData | undefined;
+      // Prose the model wrote around a recovered card (e.g. urgent signs); replaces the raw JSON text.
+      let clarifyNote: string | undefined;
       if (cli >= 0) {
-        try { clarify = JSON.parse(text2.slice(cli + '\n___CLARIFY___'.length, afterMarker(cli))); } catch {}
+        try {
+          const { note, ...card } = JSON.parse(text2.slice(cli + '\n___CLARIFY___'.length, afterMarker(cli)));
+          clarify = card;
+          clarifyNote = typeof note === 'string' ? note : '';
+        } catch {}
       }
       const firstMarker = firstControlMarker(text2);
-      const plainContent = firstMarker >= 0 ? text2.slice(0, firstMarker) : text2;
+      const plainContent = clarifyNote !== undefined ? clarifyNote : firstMarker >= 0 ? text2.slice(0, firstMarker) : text2;
       const costUsd = streamCostUsd(text2);
       const totalCostUsd = costUsd === undefined ? carriedCostUsd : (carriedCostUsd ?? 0) + costUsd;
       if (!isCurrentRequest()) return;
@@ -1034,7 +1040,10 @@ export default function NauryzAI() {
                         ) : msg.diagnosis ? (
                           <DiagnosisCard diagnosis={msg.diagnosis} onOpen={() => setActiveDiagnosis(msg.diagnosis!)} ui={ui} />
                         ) : msg.clarify ? (
-                          <ClarifyCard clarify={msg.clarify} ui={ui} />
+                          <>
+                            <ClarifyCard clarify={msg.clarify} ui={ui} />
+                            {msg.content.trim() && <div className="a-card clarify-note">{renderMarkdown(msg.content)}</div>}
+                          </>
                         ) : msg.isCalcCard ? (
                           <InlineCalcCard ageId={calcAgeId} heads={calcHeads} onAgeChange={setCalcAgeId} onHeadsChange={setCalcHeads} ui={ui} />
                         ) : msg.content === '' && isLoading && msg.id === lastMsg?.id ? (

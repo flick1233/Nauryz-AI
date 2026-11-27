@@ -25,7 +25,9 @@ const { readFileSync } = require('node:fs');
       const timer = setInterval(() => event({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Streaming a local test answer. ' } }), 100);
       res.on('close', () => { clearInterval(timer); cancelled = true; }); return;
     }
-    for (const text of query.includes('clarify_fixture') ? [...clarifyWire] : ['Local ', 'SDK ', 'integration ', 'answer.']) {
+    const mixedWire = 'Мне нужны уточнения:\n\n' + JSON.stringify({ type: 'clarify', ...clarifyFixture }) + '\n\n**Тревожные признаки:**\n- Птица не встаёт';
+    const parts = query.includes('mixed_clarify') ? mixedWire.match(/[\s\S]{1,9}/g) : query.includes('clarify_fixture') ? [...clarifyWire] : ['Local ', 'SDK ', 'integration ', 'answer.'];
+    for (const text of parts) {
       event({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
     }
     event({ type: 'content_block_stop', index: 0 });
@@ -77,6 +79,11 @@ const { readFileSync } = require('node:fs');
     assert.equal(clarification.status, 200);
     assert.ok(clarificationText.startsWith('\n___CLARIFY___'));
     assert.deepEqual(JSON.parse(clarificationText.split('\n___CLARIFY___')[1].split('\n___COST___')[0]), clarifyFixture);
+    // Observed in production: lead-in + card + urgent signs. The card is recovered, the signs kept.
+    const mixed = await (await send([{ role: 'user', content: 'Курица хромает mixed_clarify' }])).text();
+    const mixedCard = JSON.parse(mixed.split('\n___CLARIFY___')[1].split('\n___COST___')[0]);
+    assert.equal(mixedCard.note, '**Тревожные признаки:**\n- Птица не встаёт');
+    const { note, ...mixedRest } = mixedCard; assert.deepEqual(mixedRest, clarifyFixture);
     const codeExample = await send([{ role: 'user', content: 'Покажи JSON clarify_fixture' }]);
     const codeText = await codeExample.text();
     assert.equal(codeText.split('\n___COST___')[0], clarifyWire);

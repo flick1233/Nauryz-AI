@@ -1,4 +1,4 @@
-import { parseClarifyJson, preserveLiteralResponse } from '../../../lib/clarify-response';
+import { extractEmbeddedClarify, parseClarifyJson, preserveLiteralResponse } from '../../../lib/clarify-response';
 import Anthropic from '@anthropic-ai/sdk';
 import { getEmbeddings } from '../../../lib/embeddings.cjs';
 import { NextRequest } from 'next/server';
@@ -111,6 +111,10 @@ const MODEL_RATES: Record<string, { input: number; output: number; cacheWrite: n
   'claude-sonnet-5': { input: 3.0 / 1_000_000, output: 15.0 / 1_000_000, cacheWrite: 3.75 / 1_000_000, cacheRead: 0.3 / 1_000_000 },
   'claude-haiku-4-5-20251001': { input: 1.0 / 1_000_000, output: 5.0 / 1_000_000, cacheWrite: 1.25 / 1_000_000, cacheRead: 0.1 / 1_000_000 },
 };
+
+function clarifyMarker({ clarify, note }: { clarify: object; note: string }): string {
+  return `\n___CLARIFY___${JSON.stringify(note ? { ...clarify, note } : clarify)}`;
+}
 
 const SEVERITIES = new Set(['low', 'medium', 'high', 'critical']);
 
@@ -321,10 +325,13 @@ export async function POST(req: NextRequest) {
         let buffered = '';
         let jsonModeDecided = false;
         let isJsonMode = false;
+        // Whole text reply, to recover a clarify card the model wrapped in prose.
+        let fullText = '';
         for await (const chunk of providerStream) {
           if (generationAbort.signal.aborted) break;
           if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
             const text = chunk.delta.text;
+            fullText += text;
             if (hasMedia) {
               buffered += text;
             } else if (!jsonModeDecided) {
@@ -369,13 +376,23 @@ export async function POST(req: NextRequest) {
             const clarify = parseClarifyJson(buffered);
             controller.enqueue(encoder.encode(`\n___CLARIFY___${JSON.stringify(clarify)}`));
           } catch (e) {
-            console.error('[chat] clarify JSON parse failed:', (e as Error).message);
-            controller.enqueue(encoder.encode(buffered));
+            // A card followed by prose is still a card; otherwise fall back to the raw text.
+            const embedded = extractEmbeddedClarify(buffered);
+            if (embedded) controller.enqueue(encoder.encode(clarifyMarker(embedded)));
+            else {
+              console.error('[chat] clarify JSON parse failed:', (e as Error).message);
+              controller.enqueue(encoder.encode(buffered));
+            }
           }
         } else if (!incomplete && !jsonModeDecided && buffered) {
           // Стрим закончился, а решение о формате так и не приняли (буфер был весь
           // из пробелов) — на всякий случай отдать накопленное, а не потерять его.
           controller.enqueue(encoder.encode(buffered));
+        } else if (!incomplete && !hasMedia && !literalResponse) {
+          // Prose was streamed as-is; if it carried an explicit clarify card, send the card and
+          // the remaining prose so the client replaces the raw JSON with the card.
+          const embedded = extractEmbeddedClarify(fullText);
+          if (embedded) controller.enqueue(encoder.encode(clarifyMarker(embedded)));
         }
         const costUsd = rates ? (
           inputTokens * rates.input +
