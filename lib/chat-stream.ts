@@ -1,4 +1,4 @@
-export const CONTROL_MARKERS = ['\n___DIAGNOSIS___', '\n___CLARIFY___', '\n___COST___', '\n___ERROR___'] as const;
+export const CONTROL_MARKERS = ['\n___DIAGNOSIS___', '\n___CLARIFY___', '\n___COST___', '\n___SOURCES___', '\n___ERROR___'] as const;
 
 export function firstControlMarker(text: string): number {
   const positions = CONTROL_MARKERS.map(marker => text.indexOf(marker)).filter(position => position >= 0);
@@ -26,6 +26,18 @@ function markerPayload(text: string, marker: typeof CONTROL_MARKERS[number]): an
 export function streamCostUsd(text: string): number | undefined {
   const cost = markerPayload(text, '\n___COST___')?.costUsd;
   return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
+}
+
+/** Knowledge-base source names the server supplied to the model for this answer. */
+export function streamSources(text: string): string[] | undefined {
+  const sources = markerPayload(text, '\n___SOURCES___');
+  if (!Array.isArray(sources)) return undefined;
+  const names = sources.filter((value): value is string => typeof value === 'string' && !!value.trim());
+  return names.length ? names : undefined;
+}
+
+export function streamHistoryTrimmed(text: string): boolean {
+  return markerPayload(text, '\n___COST___')?.historyTrimmed === true;
 }
 
 export function isIncompleteReply(text: string): boolean {

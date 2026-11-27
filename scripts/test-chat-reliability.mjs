@@ -106,7 +106,9 @@ for (const externalPath of ['buildChatContext(messages)', 'searchKnowledge(query
   assert.ok(mockGate < route.indexOf(externalPath), `mock gate must precede ${externalPath}`);
 }
 assert.match(route, /const RAG_DISABLED = process\.env\.NAURYZ_DISABLE_RAG === '1';/);
-assert.match(route, /!RAG_DISABLED && queryText \? await searchKnowledge\(queryText, req\.signal\) : ''/);
+assert.match(route, /!RAG_DISABLED && queryText \? await searchKnowledge\(queryText, req\.signal\) : \{ text: '', sources: \[\] as string\[\] \}/);
+// Opt-in web search runs inside the chat call; the test-only search kill switch must still apply.
+assert.match(route, /body\.search === true && !hasMedia && !SEARCH_DISABLED/);
 const mockBody = route.slice(route.indexOf('function mockChatResponse'), route.indexOf('export async function POST'));
 assert.equal(mockBody.includes('fetch('), false);
 assert.equal(mockBody.includes('.rpc('), false);

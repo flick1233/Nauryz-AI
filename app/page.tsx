@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { Menu, Plus, Camera, Mic, Send, X, Square, Globe, Calculator, ChevronLeft, Sun, Moon, ArrowUpRight, Activity, Feather, Wheat, ShieldCheck, MessageSquare } from 'lucide-react';
 import { WORKSPACE_COPY } from '@/lib/workspace-copy';
 import { buildChatContext, messagesForRetry } from '@/lib/chat-context';
 import { interruptedReplyText, recoverInterruptedMessages } from '@/lib/chat-recovery';
-import { firstControlMarker, readChatStream, requireStreamBody, visibleStreamText, streamCostUsd, isIncompleteReply } from '@/lib/chat-stream';
+import { firstControlMarker, readChatStream, requireStreamBody, visibleStreamText, streamCostUsd, streamHistoryTrimmed, streamSources, isIncompleteReply } from '@/lib/chat-stream';
 import './nauryz.css';
 import './workspace.css';
 
@@ -27,7 +27,7 @@ interface Message {
   transportError?: boolean;
   pending?: boolean;
   retryCostUsd?: number;
-  costUsd?: number; timestamp: Date;
+  costUsd?: number; sources?: string[]; historyTrimmed?: boolean; timestamp: Date;
 }
 interface Chat { id: string; title: string; messages: Message[]; createdAt: Date; }
 
@@ -116,9 +116,9 @@ const UI: Record<'ru' | 'kk', UiDict> = {
     inputPlaceholder: 'Опиши проблему или задай вопрос…', recording: 'Запись…', photoBtn: 'Фото', voiceBtn: 'Голос',
     ariaHideHistory: 'Скрыть историю', ariaShowHistory: 'Показать историю', ariaClose: 'Закрыть', ariaRemove: 'Убрать', ariaStop: 'Остановить', ariaSend: 'Отправить', ariaDeleteChat: 'Удалить чат', ariaTheme: 'Тема',
     newChat: 'Новый чат', newChatTitle: 'Новый чат', chatFallback: 'Чат', historySection: 'История', noChats: 'Нет чатов', farmer: 'Фермер',
-    searchOn: 'Поиск ВКЛ', searchOff: 'Поиск ВЫКЛ', feedCalcBtn: 'Калькулятор нормы корма',
+    searchOn: 'Веб-поиск включён', searchOff: 'Веб-поиск выключен', feedCalcBtn: 'Калькулятор нормы корма',
     tagInspection: 'Осмотр', tagSymptoms: 'Симптомы', tagCauses: 'Вероятные причины', detailBtn: 'Подробный разбор →', tagClarify: 'Уточняющие вопросы', probableDirections: '⚠️ Вероятные направления',
-    diagnosisTitle: 'Результат диагностики', causesHeading: 'Возможные причины', homeCareHeading: '🏠 Лечение в домашних условиях', vetHeading: 'Когда обращаться к ветеринару', doneSaveBtn: 'Понятно, сохранить в историю',
+    diagnosisTitle: 'Предварительная оценка', causesHeading: 'Возможные причины', homeCareHeading: '🏠 Уход до осмотра ветеринаром', vetHeading: 'Когда обращаться к ветеринару', doneSaveBtn: 'Понятно, сохранить в историю',
     inlineCalcTitle: '🧮 Калькулятор корма для бройлеров', calcAgeLabel: 'Возраст птицы', calcHeadsLabel: 'Поголовье (голов)', calcResultPrefix: 'Суточная норма для', calcProteinLabel: 'Белок в корме:', calcWaterNote: 'Вода нужна примерно вдвое больше объёма корма, особенно в жару.', calcHeadsShort: 'гол.',
     feedCalcTitle: 'Калькулятор нормы корма', birdTypeLabel: 'Тип птицы', ageLabel: 'Возраст', headsLabel: 'Количество голов', priceLabel: 'Цена корма за кг, ₸ (необязательно)', pricePlaceholder: 'Например, 250',
     resultLabel: 'Результат', perHeadSub: 'на голову в сутки', dailySub: 'кг/сутки на всё стадо', monthlySub: 'кг в месяц', costSub: 'в месяц на корм', waterSub: 'Ориентировочный расход воды в сутки', doneBtn: 'Готово',
@@ -127,13 +127,13 @@ const UI: Record<'ru' | 'kk', UiDict> = {
     langToggle: 'ҚАЗ',
   },
   kk: {
-    subtitle: 'Агро-көмекші', emptyHeading: 'Сәлем! Немен көмектесейін?', emptySubtitle: 'Құс шаруашылығы туралы сұрақ қой немесе тауық/құсхананың фотосын тіркеп жібер — диагноз қоямын және шешім айтамын',
+    subtitle: 'Агро-көмекші', emptyHeading: 'Сәлем! Немен көмектесейін?', emptySubtitle: 'Құстардың жағдайы, жем және шаруашылық есебі туралы сұраңыз. Жағдайды сипаттаңыз немесе фото тіркеңіз.',
     inputPlaceholder: 'Мәселені сипаттаңыз немесе сұрақ қойыңыз…', recording: 'Жазылуда…', photoBtn: 'Фото', voiceBtn: 'Дауыс',
     ariaHideHistory: 'Тарихты жасыру', ariaShowHistory: 'Тарихты көрсету', ariaClose: 'Жабу', ariaRemove: 'Алып тастау', ariaStop: 'Тоқтату', ariaSend: 'Жіберу', ariaDeleteChat: 'Чатты жою', ariaTheme: 'Тақырып',
     newChat: 'Жаңа чат', newChatTitle: 'Жаңа чат', chatFallback: 'Чат', historySection: 'Тарих', noChats: 'Чаттар жоқ', farmer: 'Фермер',
-    searchOn: 'Іздеу ҚОСУЛЫ', searchOff: 'Іздеу ӨШІРУЛІ', feedCalcBtn: 'Жем нормасының калькуляторы',
+    searchOn: 'Веб-іздеу қосулы', searchOff: 'Веб-іздеу өшірулі', feedCalcBtn: 'Жем нормасының калькуляторы',
     tagInspection: 'Қарау', tagSymptoms: 'Белгілер', tagCauses: 'Ықтимал себептер', detailBtn: 'Толық талдау →', tagClarify: 'Нақтылау сұрақтары', probableDirections: '⚠️ Ықтимал бағыттар',
-    diagnosisTitle: 'Диагностика нәтижесі', causesHeading: 'Ықтимал себептер', homeCareHeading: '🏠 Үй жағдайында емдеу', vetHeading: 'Ветеринарға қашан жүгіну керек', doneSaveBtn: 'Түсінікті, тарихқа сақтау',
+    diagnosisTitle: 'Алдын ала бағалау', causesHeading: 'Ықтимал себептер', homeCareHeading: '🏠 Ветеринарға дейінгі күтім', vetHeading: 'Ветеринарға қашан жүгіну керек', doneSaveBtn: 'Түсінікті, тарихқа сақтау',
     inlineCalcTitle: '🧮 Бройлерге арналған жем калькуляторы', calcAgeLabel: 'Құстың жасы', calcHeadsLabel: 'Бас саны', calcResultPrefix: 'Тәуліктік норма', calcProteinLabel: 'Жемдегі белок:', calcWaterNote: 'Су жемнің көлемінен шамамен екі есе көп қажет, әсіресе ысықта.', calcHeadsShort: 'бас',
     feedCalcTitle: 'Жем нормасының калькуляторы', birdTypeLabel: 'Құс түрі', ageLabel: 'Жасы', headsLabel: 'Бас саны', priceLabel: 'Жемнің 1 кг бағасы, ₸ (міндетті емес)', pricePlaceholder: 'Мысалы, 250',
     resultLabel: 'Нәтиже', perHeadSub: 'бір басқа тәулігіне', dailySub: 'кг/тәулігіне бүкіл үйірге', monthlySub: 'кг айына', costSub: 'айына жемге', waterSub: 'Тәуліктік судың болжамды шығыны', doneBtn: 'Дайын',
@@ -235,37 +235,44 @@ function DiagnosisCard({ diagnosis, onOpen, ui }: { diagnosis: DiagnosisData; on
   );
 }
 
-function useDialogFocus(onClose: () => void) {
-  const dialog = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+function useDialog(onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const close = useRef(onClose); close.current = onClose;
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    const sheet = dialog.current;
+    const background = document.querySelector('.layout') as HTMLElement | null;
+    const wasInert = background?.inert;
+    if (background) background.inert = true;
+    const sheet = ref.current;
     if (!sheet) return;
     const controls = () => Array.from(sheet.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')).filter(el => el.getClientRects().length);
     (controls()[0] ?? sheet).focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); closeRef.current(); }
+      if (event.key === 'Escape') { event.preventDefault(); close.current(); }
       if (event.key !== 'Tab') return;
       const items = controls();
       if (!items.length) { event.preventDefault(); sheet.focus(); return; }
       if (event.shiftKey && (document.activeElement === items[0] || document.activeElement === sheet)) { event.preventDefault(); items[items.length - 1].focus(); }
       else if (!event.shiftKey && document.activeElement === items[items.length - 1]) { event.preventDefault(); items[0].focus(); }
     };
-    sheet.addEventListener('keydown', onKey);
-    return () => { sheet.removeEventListener('keydown', onKey); if (previous?.isConnected) previous.focus(); };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (background) background.inert = !!wasInert;
+      if (previous?.isConnected) previous.focus();
+    };
   }, []);
-  return dialog;
+  return { ref, titleId };
 }
 
 function DiagnosisModal({ diagnosis, onClose, ui }: { diagnosis: DiagnosisData; onClose: () => void; ui: UiDict }) {
-  const dialogRef = useDialogFocus(onClose);
+  const dialog = useDialog(onClose);
   return (
     <div className="dlg-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="dlg-sheet" ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={ui.diagnosisTitle}>
+      <div ref={dialog.ref} role="dialog" aria-modal="true" aria-labelledby={dialog.titleId} tabIndex={-1} className="dlg-sheet">
         <div className="dlg-header">
-          <span>{ui.diagnosisTitle}</span>
+          <span id={dialog.titleId}>{ui.diagnosisTitle}</span>
           <button className="icon-btn" onClick={onClose} aria-label={ui.ariaClose}><X size={14} strokeWidth={2.75} /></button>
         </div>
         <div className="dlg-body">
@@ -371,7 +378,7 @@ function InlineCalcCard({ ageId, heads, onAgeChange, onHeadsChange, ui }: {
       </div>
       <div className="calc-field">
         <label className="calc-label">{ui.calcHeadsLabel}</label>
-        <input className="calc-input" type="number" min={0} value={heads} onChange={e => onHeadsChange(Math.max(0, parseInt(e.target.value, 10) || 0))} />
+        <input className="calc-input" type="number" aria-label={ui.headsLabel} min={0} value={heads} onChange={e => onHeadsChange(Math.max(0, parseInt(e.target.value, 10) || 0))} />
       </div>
       <div className="calc-result">
         <div className="calc-result-label">{ui.calcResultPrefix} {heads} {ui.calcHeadsShort} ({group.label})</div>
@@ -384,7 +391,7 @@ function InlineCalcCard({ ageId, heads, onAgeChange, onHeadsChange, ui }: {
 }
 
 function FeedCalcModal({ onClose, ui }: { onClose: () => void; ui: UiDict }) {
-  const dialogRef = useDialogFocus(onClose);
+  const dialog = useDialog(onClose);
   const [birdType, setBirdType] = useState<BirdType>('broiler');
   const [ageValue, setAgeValue] = useState(14);
   const [ageUnit, setAgeUnit] = useState<'days' | 'weeks'>('days');
@@ -401,9 +408,9 @@ function FeedCalcModal({ onClose, ui }: { onClose: () => void; ui: UiDict }) {
 
   return (
     <div className="dlg-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="dlg-sheet" ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={ui.feedCalcTitle} style={{ width: 'min(460px, 100%)' }}>
+      <div ref={dialog.ref} role="dialog" aria-modal="true" aria-labelledby={dialog.titleId} tabIndex={-1} className="dlg-sheet" style={{ width: 'min(460px, 100%)' }}>
         <div className="dlg-header">
-          <span>{ui.feedCalcTitle}</span>
+          <span id={dialog.titleId}>{ui.feedCalcTitle}</span>
           <button className="icon-btn" onClick={onClose} aria-label={ui.ariaClose}><X size={14} strokeWidth={2.75} /></button>
         </div>
         <div className="dlg-body">
@@ -469,6 +476,7 @@ function renderMarkdown(text: string) {
   const result: React.ReactNode[] = [];
   let i = 0;
   while (i < lines.length) {
+    const blockKey = i; // Stable start line; consuming a block must not reuse the next block's key.
     const line = lines[i];
     if (i + 1 < lines.length && lines[i + 1].match(/^\|[-: |]+\|$/)) {
       const tl: string[] = [];
@@ -476,7 +484,7 @@ function renderMarkdown(text: string) {
       const rows = tl.map(l => l.split('|').filter((_, x, a) => x > 0 && x < a.length - 1).map(c => c.trim()));
       const [hdr, , ...body] = rows;
       result.push(
-        <div key={result.length} className="md-table-wrap">
+        <div key={blockKey} className="md-table-wrap">
           <table className="md-table">
             <thead><tr>{hdr.map((c, j) => <th key={j}>{inlineMd(c)}</th>)}</tr></thead>
             <tbody>{body.map((r, ri) => <tr key={ri}>{r.map((c, ci) => <td key={ci}>{inlineMd(c)}</td>)}</tr>)}</tbody>
@@ -484,24 +492,24 @@ function renderMarkdown(text: string) {
         </div>
       ); continue;
     }
-    if (line.startsWith('# ')) result.push(<h1 key={i} className="md-h1">{inlineMd(line.slice(2))}</h1>);
-    else if (line.startsWith('## ')) result.push(<h2 key={i} className="md-h2">{inlineMd(line.slice(3))}</h2>);
-    else if (line.startsWith('### ')) result.push(<h3 key={i} className="md-h3">{inlineMd(line.slice(4))}</h3>);
-    else if (line.match(/^---+$/)) result.push(<hr key={i} className="md-hr" />);
+    if (line.startsWith('# ')) result.push(<h1 key={blockKey} className="md-h1">{inlineMd(line.slice(2))}</h1>);
+    else if (line.startsWith('## ')) result.push(<h2 key={blockKey} className="md-h2">{inlineMd(line.slice(3))}</h2>);
+    else if (line.startsWith('### ')) result.push(<h3 key={blockKey} className="md-h3">{inlineMd(line.slice(4))}</h3>);
+    else if (line.match(/^---+$/)) result.push(<hr key={blockKey} className="md-hr" />);
     else if (line.startsWith('```')) {
       const cl: string[] = []; i++;
       while (i < lines.length && !lines[i].startsWith('```')) { cl.push(lines[i]); i++; }
-      result.push(<pre key={i} className="md-code"><code>{cl.join('\n')}</code></pre>);
+      result.push(<pre key={blockKey} className="md-code"><code>{cl.join('\n')}</code></pre>);
     } else if (line.match(/^[-*•] /)) {
       const items: string[] = [];
       while (i < lines.length && lines[i].match(/^[-*•] /)) { items.push(lines[i].replace(/^[-*•] /, '')); i++; }
-      result.push(<ul key={i} className="md-ul">{items.map((it, j) => <li key={j}>{inlineMd(it)}</li>)}</ul>); continue;
+      result.push(<ul key={blockKey} className="md-ul">{items.map((it, j) => <li key={j}>{inlineMd(it)}</li>)}</ul>); continue;
     } else if (line.match(/^\d+\. /)) {
       const items: string[] = [];
       while (i < lines.length && lines[i].match(/^\d+\. /)) { items.push(lines[i].replace(/^\d+\. /, '')); i++; }
-      result.push(<ol key={i} className="md-ol">{items.map((it, j) => <li key={j}>{inlineMd(it)}</li>)}</ol>); continue;
-    } else if (line.trim() === '') result.push(<div key={i} className="md-sp" />);
-    else result.push(<p key={i} className="md-p">{inlineMd(line)}</p>);
+      result.push(<ol key={blockKey} className="md-ol">{items.map((it, j) => <li key={j}>{inlineMd(it)}</li>)}</ol>); continue;
+    } else if (line.trim() === '') result.push(<div key={blockKey} className="md-sp" />);
+    else result.push(<p key={blockKey} className="md-p">{inlineMd(line)}</p>);
     i++;
   }
   return result;
@@ -541,6 +549,9 @@ export default function NauryzAI() {
   const [sessionCost, setSessionCost] = useState(0);
   const [activeDiagnosis, setActiveDiagnosis] = useState<DiagnosisData | null>(null);
 
+  const [requestError, setRequestError] = useState('');
+  const sidebarRef = useRef<HTMLElement>(null);
+  useEffect(() => { if (sidebarRef.current) sidebarRef.current.inert = !sidebarOpen; }, [sidebarOpen]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -639,7 +650,8 @@ export default function NauryzAI() {
   const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // лимит Anthropic API на одно изображение в base64
 
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]; if (!file) return;
+    const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+    setRequestError('');
     if (file.type.startsWith('video/')) { extractFrames(file); return; }
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -649,7 +661,7 @@ export default function NauryzAI() {
       const needsResize = scale < 1 || file.size > MAX_UPLOAD_BYTES;
       if (!needsResize) {
         const r = new FileReader();
-        r.onload = ev => { const d = ev.target?.result as string; setPendingImage({ data: d.split(',')[1], mediaType: file.type, preview: d }); };
+        r.onload = ev => { const d = ev.target?.result as string; setPendingVideo(null); setPendingImage({ data: d.split(',')[1], mediaType: file.type, preview: d }); };
         r.readAsDataURL(file);
         return;
       }
@@ -659,9 +671,9 @@ export default function NauryzAI() {
       const ctx = c.getContext('2d');
       ctx?.drawImage(img, 0, 0, c.width, c.height);
       const d = c.toDataURL('image/jpeg', 0.85);
-      setPendingImage({ data: d.split(',')[1], mediaType: 'image/jpeg', preview: d });
+      setPendingVideo(null); setPendingImage({ data: d.split(',')[1], mediaType: 'image/jpeg', preview: d });
     };
-    img.onerror = () => { URL.revokeObjectURL(url); alert('Не удалось загрузить фото'); };
+    img.onerror = () => { URL.revokeObjectURL(url); setRequestError(lang === 'kk' ? 'Фото ашылмады. JPG немесе PNG қолданыңыз.' : 'Фото не открылось. Попробуйте JPG или PNG.'); };
     img.src = url;
   };
 
@@ -669,33 +681,46 @@ export default function NauryzAI() {
     setIsExtractingVideo(true);
     const url = URL.createObjectURL(file);
     const v = document.createElement('video'); v.src = url; v.muted = true; v.playsInline = true;
+    const fail = () => { setIsExtractingVideo(false); URL.revokeObjectURL(url); setRequestError(lang === 'kk' ? 'Видеоны өңдеу мүмкін болмады. 20 секундқа дейінгі ролик не фото қолданыңыз.' : 'Не удалось обработать видео. Выберите ролик до 20 секунд или прикрепите фото.'); };
     v.onloadedmetadata = async () => {
-      if (v.duration > 20) { alert('Максимум 20 секунд'); setIsExtractingVideo(false); URL.revokeObjectURL(url); return; }
-      const c = document.createElement('canvas'); c.width = 480; c.height = Math.round(480 * v.videoHeight / v.videoWidth) || 360;
-      const ctx = c.getContext('2d'); const frames: ImageData[] = [];
-      for (let i = 0; i < 7; i++) {
-        await new Promise<void>(res => { v.currentTime = Math.min(v.duration * i / 6, v.duration - 0.05); v.onseeked = () => res(); });
-        ctx?.drawImage(v, 0, 0, c.width, c.height);
-        const d = c.toDataURL('image/jpeg', 0.7);
-        frames.push({ data: d.split(',')[1], mediaType: 'image/jpeg', preview: d });
-      }
-      setPendingVideo({ frames, preview: url }); setIsExtractingVideo(false);
+      try {
+        if (!Number.isFinite(v.duration) || v.duration <= 0 || v.duration > 20 || !v.videoWidth || !v.videoHeight) throw new Error('Invalid video');
+        const c = document.createElement('canvas');
+        const scale = Math.min(1, 768 / Math.max(v.videoWidth, v.videoHeight));
+        c.width = Math.max(1, Math.round(v.videoWidth * scale)); c.height = Math.max(1, Math.round(v.videoHeight * scale));
+        const ctx = c.getContext('2d'); if (!ctx) throw new Error('Canvas unavailable');
+        const frames: ImageData[] = [];
+        for (let i = 0; i < 7; i++) {
+          const target = Math.max(0, Math.min(v.duration * i / 6, v.duration - 0.05));
+          await new Promise<void>((resolve, reject) => {
+            const cleanup = () => { clearTimeout(timer); v.removeEventListener('seeked', ready); v.removeEventListener('loadeddata', ready); };
+            const ready = () => { if (v.readyState >= 2 && Math.abs(v.currentTime - target) < 0.1) { cleanup(); resolve(); } };
+            const timer = setTimeout(() => { cleanup(); reject(new Error('Video timeout')); }, 10_000);
+            v.addEventListener('seeked', ready); v.addEventListener('loadeddata', ready);
+            v.currentTime = target; ready();
+          });
+          ctx.drawImage(v, 0, 0, c.width, c.height);
+          const d = c.toDataURL('image/jpeg', 0.7);
+          frames.push({ data: d.split(',')[1], mediaType: 'image/jpeg', preview: d });
+        }
+        setPendingImage(null); setPendingVideo({ frames, preview: url }); setIsExtractingVideo(false);
+      } catch { fail(); }
     };
-    v.onerror = () => { setIsExtractingVideo(false); URL.revokeObjectURL(url); };
+    v.onerror = fail;
   };
 
   const startVoice = () => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) { alert('Только в Chrome'); return; }
-    const r = new SR(); r.lang = 'ru-RU'; r.continuous = false; r.interimResults = false;
+    const r = new SR(); r.lang = lang === 'kk' ? 'kk-KZ' : 'ru-RU'; r.continuous = false; r.interimResults = false;
     r.onresult = (e: any) => { setInput(e.results[0][0].transcript); setIsRecording(false); };
     r.onerror = () => setIsRecording(false); r.onend = () => setIsRecording(false);
     recognitionRef.current = r; r.start(); setIsRecording(true);
   };
 
   const sendMessage = useCallback(async (text?: string, retry = false) => {
-    if (isLoading) return;
-    const content = text || input.trim();
+    if (isLoading || isExtractingVideo) return;
+    const content = (text ?? input).trim();
     if (!content && !pendingImage && !pendingVideo) return;
     let chatId = activeChatId;
     if (!chatId) {
@@ -718,15 +743,18 @@ export default function NauryzAI() {
       if (isCurrentRequest()) setMessages(update);
     };
     setAbortController(ac);
-    let searchCtx = '';
-    if (searchMode && content) {
-      try { const sr = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: content }), signal: ac.signal }); if (sr.ok) { const sd = await sr.json(); searchCtx = sd.result ? `\n\n[Из интернета]:\n${sd.result}` : ''; } } catch {}
-    }
     // Keep cards in the conversation, cap history, and only attach media to this request.
-    const apiMsgs = buildChatContext(newMsgs.map(m => m.role === 'user' && m.id === userMsg.id && searchCtx ? { ...m, content: m.content + searchCtx } : m));
+    const apiMsgs = buildChatContext(newMsgs);
     let aid = '';
+    let serverError = '';
     try {
-      const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: apiMsgs }), signal: ac.signal });
+      const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: apiMsgs, search: searchMode }), signal: ac.signal });
+      if (!res.ok) {
+        // The server returns a short, sanitized message (validation, busy, unavailable).
+        const data = await res.json().catch(() => null);
+        serverError = typeof data?.error === 'string' ? data.error : '';
+        throw new Error('Chat request failed');
+      }
       const body = requireStreamBody(res);
       let text2 = ''; aid = (Date.now() + 1).toString();
       updateMessages(prev => [...prev, { id: aid, role: 'assistant', content: '', pending: true, costUsd: carriedCostUsd, timestamp: new Date() }]);
@@ -738,8 +766,9 @@ export default function NauryzAI() {
       const cli = text2.indexOf('\n___CLARIFY___');
       const ci = text2.indexOf('\n___COST___');
       const ei = text2.indexOf('\n___ERROR___');
+      const si = text2.indexOf('\n___SOURCES___');
       const afterMarker = (start: number) => {
-        const following = [di, cli, ci, ei].filter(i => i > start);
+        const following = [di, cli, ci, si, ei].filter(i => i > start);
         return following.length ? Math.min(...following) : undefined;
       };
       let diagnosis: DiagnosisData | undefined;
@@ -762,7 +791,7 @@ export default function NauryzAI() {
       // Usage is independent of completion: a truncated reply can still incur a charge.
       if (ei >= 0 || ci < 0) throw new Error(isIncompleteReply(text2) ? 'Response incomplete' : 'Stream interrupted');
       // Use one final record for the visible reply and persisted chat, including zero cost.
-      const assistantMsg: Message = { id: aid, role: 'assistant', content: plainContent, diagnosis, clarify, costUsd: totalCostUsd, timestamp: new Date() };
+      const assistantMsg: Message = { id: aid, role: 'assistant', content: plainContent, diagnosis, clarify, sources: streamSources(text2), historyTrimmed: streamHistoryTrimmed(text2) || undefined, costUsd: totalCostUsd, timestamp: new Date() };
       updateMessages(prev => prev.map(m => m.id === aid ? assistantMsg : m));
       setChats(prev => prev.map(c => c.id === chatId ? { ...c, messages: [...newMsgs, assistantMsg] } : c));
     } catch (err: any) {
@@ -777,14 +806,14 @@ export default function NauryzAI() {
         updateMessages(prev => prev.map(m => m.id === aid ? { ...m, content, pending: false, transportError: true } : m));
         return;
       }
-      if (err.name !== 'AbortError') updateMessages(prev => [...prev, { id: Date.now().toString(), role: 'assistant', content: lang === 'kk' ? 'Желі қатесі. Қайталап көріңіз.' : 'Ошибка сети. Попробуйте ещё раз.', transportError: true, costUsd: carriedCostUsd, timestamp: new Date() }]);
+      if (err.name !== 'AbortError') updateMessages(prev => [...prev, { id: Date.now().toString(), role: 'assistant', content: serverError || (lang === 'kk' ? 'Желі қатесі. Қайталап көріңіз.' : 'Ошибка сети. Попробуйте ещё раз.'), transportError: true, costUsd: carriedCostUsd, timestamp: new Date() }]);
     } finally {
       if (isCurrentRequest()) {
         activeRequestRef.current = null;
         setIsLoading(false); setAbortController(null);
       }
     }
-  }, [input, pendingImage, pendingVideo, messages, searchMode, activeChatId, isLoading, lang]);
+  }, [input, pendingImage, pendingVideo, messages, searchMode, activeChatId, isLoading, isExtractingVideo, lang]);
 
   const retryLastMessage = () => {
     const lastUser = [...messages].reverse().find(m => m.role === 'user');
@@ -841,17 +870,17 @@ export default function NauryzAI() {
           ref={textareaRef} value={input} rows={1}
           aria-label={design.question}
           onChange={e => { setInput(e.target.value); e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'; }}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
-          placeholder={ui.inputPlaceholder}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendMessage(); } }}
+          placeholder={ui.inputPlaceholder} maxLength={8000} disabled={isLoading}
         />
         <input ref={fileRef} type="file" accept="image/*,video/*" style={{ display: 'none' }} onChange={handleFile} />
-        <button className="c-btn c-btn-photo" onClick={() => fileRef.current?.click()}><Camera size={15} strokeWidth={2.75} />{ui.photoBtn}</button>
-        <button className={`c-btn c-btn-voice ${isRecording ? 'rec' : ''}`} onClick={isRecording ? () => { recognitionRef.current?.stop(); setIsRecording(false); } : startVoice}>
+        <button className="c-btn c-btn-photo" disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}><Camera size={15} strokeWidth={2.75} />{ui.photoBtn}</button>
+        <button className={`c-btn c-btn-voice ${isRecording ? 'rec' : ''}`} disabled={isLoading} onClick={isRecording ? () => { recognitionRef.current?.stop(); setIsRecording(false); } : startVoice}>
           <Mic size={15} strokeWidth={2.75} />{isRecording ? ui.recording : ui.voiceBtn}
         </button>
         {isLoading
           ? <button className="c-send stop" onClick={stopResponse} aria-label={ui.ariaStop}><Square size={15} strokeWidth={2.75} fill="currentColor" /></button>
-          : <button className="c-send" onClick={() => sendMessage()} disabled={!input.trim() && !pendingImage && !pendingVideo} aria-label={ui.ariaSend}><Send size={16} strokeWidth={2.75} /></button>}
+          : <button className="c-send" onClick={() => sendMessage()} disabled={isExtractingVideo || (!input.trim() && !pendingImage && !pendingVideo)} aria-label={ui.ariaSend}><Send size={16} strokeWidth={2.75} /></button>}
       </div>
     </div>
     <div className="composer-footnote"><span>{design.composerHint}</span><span className="keyboard-hint">{design.keyboard}</span></div>
@@ -864,7 +893,7 @@ export default function NauryzAI() {
         {sidebarOpen && <div className="sb-overlay" onClick={() => setSidebarOpen(false)} />}
 
         {/* SIDEBAR */}
-        <aside aria-label={ui.historySection} className={`sidebar ${sidebarOpen ? '' : 'closed'}`}>
+        <aside ref={sidebarRef} aria-label={ui.historySection} className={`sidebar ${sidebarOpen ? '' : 'closed'}`}>
           <div className="sb-brand">
             <div style={{ flex: 1, minWidth: 0 }}>
               <Logo className="sb-brand-logo" />
@@ -898,7 +927,7 @@ export default function NauryzAI() {
           <div className="sb-footer">
             <div className="sb-avatar">Ф</div>
             <span className="sb-footer-label">{ui.farmer}</span>
-            {sessionCost > 0 && <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--color-neutral-500)' }}>${sessionCost.toFixed(4)}</span>}
+            {sessionCost > 0 && <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--color-neutral-500)' }}>≈ ${sessionCost.toFixed(4)}</span>}
           </div>
         </aside>
 
@@ -923,11 +952,11 @@ export default function NauryzAI() {
             <button className="icon-btn" onClick={() => setDarkMode(d => !d)} aria-label={ui.ariaTheme}>
               {darkMode ? <Moon size={16} strokeWidth={2.75} /> : <Sun size={16} strokeWidth={2.75} />}
             </button>
-            <button className="icon-btn lang-btn" onClick={() => setLang(l => l === 'ru' ? 'kk' : 'ru')} aria-label="Language">{ui.langToggle}</button>
+            <button className="icon-btn lang-btn" onClick={() => setLang(l => l === 'ru' ? 'kk' : 'ru')} aria-label={lang === 'kk' ? 'Тіл: қазақша. Орысшаға ауысу' : 'Язык: русский. Переключить на казахский'}>{ui.langToggle}</button>
           </div>
           {demoMode && <div className="demo-strip" role="status"><span className="demo-dot" /><strong>{design.demo}</strong><span className="demo-detail">{design.demoDetail}</span></div>}
 
-          <div className="content">
+          <div className="content" aria-busy={isLoading}>
             {isEmpty ? (
               <div className="empty">
                 <div className="welcome-hero">
@@ -970,7 +999,7 @@ export default function NauryzAI() {
                                 {msg.image && !msg.videoPreview && <img src={msg.image.preview} alt="" />}
                               </div>
                             )}
-                            {msg.content && !(msg.image || msg.videoPreview) && <div className="u-bubble">{msg.content}</div>}
+                            {msg.content && !['📸 Фото', '🎥 Видео'].includes(msg.content) && <div className="u-bubble">{msg.content}</div>}
                           </>
                         ) : msg.diagnosis ? (
                           <DiagnosisCard diagnosis={msg.diagnosis} onOpen={() => setActiveDiagnosis(msg.diagnosis!)} ui={ui} />
@@ -986,7 +1015,7 @@ export default function NauryzAI() {
                               <div className="analyzing-caption">{ui.analyzingCaption}</div>
                             </div>
                           ) : (
-                            <div className="typing-card"><span /><span /><span /></div>
+                            <div className="typing-card" role="status" aria-label={lang === 'kk' ? 'Жауап дайындалуда' : 'Готовлю ответ'}><span /><span /><span /></div>
                           )
                         ) : (
                           <div className="a-card">{renderMarkdown(msg.content)}</div>
@@ -996,9 +1025,11 @@ export default function NauryzAI() {
                             {lang === 'kk' ? 'Қайталау' : 'Повторить'}
                           </button>
                         )}
+                        {msg.sources?.length ? <details className="answer-sources"><summary>{lang === 'kk' ? 'Жауапқа берілген дереккөздер' : 'Источники, переданные для ответа'} · {msg.sources.length}</summary><ul>{msg.sources.map(source => <li key={source}>{source}</li>)}</ul></details> : null}
+                        {msg.historyTrimmed && <div className="context-note">{lang === 'kk' ? 'Алғашқы сұрақ пен соңғы хабарлар қолданылды. Маңызды мәліметтерді қажет болса қайталаңыз.' : 'Использованы начальный вопрос и последние сообщения. При необходимости повторите важные детали.'}</div>}
                         <div className="msg-time">
                           {msg.timestamp.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
-                          {msg.role === 'assistant' && typeof msg.costUsd === 'number' && <span> · ${msg.costUsd.toFixed(4)}</span>}
+                          {msg.role === 'assistant' && typeof msg.costUsd === 'number' && <span title={lang === 'kk' ? 'Токен құнының болжамы, іздеу ақысы кірмейді' : 'Оценка стоимости токенов; без платы за веб-поиск'}> · ≈ ${msg.costUsd.toFixed(4)}</span>}
                         </div>
                       </div>
                     </div>
@@ -1013,7 +1044,7 @@ export default function NauryzAI() {
                           <div className="analyzing-caption">Определяю симптомы по изображению…</div>
                         </div>
                       ) : (
-                        <div className="typing-card"><span /><span /><span /></div>
+                        <div className="typing-card" role="status" aria-label={lang === 'kk' ? 'Жауап дайындалуда' : 'Готовлю ответ'}><span /><span /><span /></div>
                       )}
                     </div>
                   )}
@@ -1027,6 +1058,8 @@ export default function NauryzAI() {
           {isExtractingVideo && <div className="preview"><span className="preview-label">🎥 Обрабатываю видео...</span></div>}
           {pendingVideo && !isExtractingVideo && <div className="preview"><video src={pendingVideo.preview} /><span className="preview-label">🎥 Видео ({pendingVideo.frames.length} кадров)</span><button className="preview-rm" onClick={() => setPendingVideo(null)} aria-label="Убрать"><X size={16} strokeWidth={2.75} /></button></div>}
 
+          {requestError && <div className="request-error" role="alert"><span>{requestError}</span><button onClick={() => setRequestError('')}>{ui.ariaClose}</button></div>}
+          <div className="composer-hint">{searchMode ? (lang === 'kk' ? 'Интернеттен іздеу қосулы · қажет кезде өшіріңіз' : 'Интернет-поиск включён · отключайте, когда свежие данные не нужны') : (lang === 'kk' ? 'МАҢЫЗДЫ: шұғыл жағдайда ветеринарға хабарласыңыз' : 'Важные решения проверяйте с ветеринаром. При ухудшении состояния не ждите ответа ИИ.')}</div>
           {Composer}
         </main>
       </div>

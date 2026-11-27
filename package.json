@@ -10,7 +10,8 @@
     "preflight:real-text-test": "node scripts/preflight-real-text-test.mjs",
     "test:real-text-preflight": "node scripts/test-real-text-preflight.mjs",
     "run:one-real-text-test": "node scripts/run-one-real-text-test.mjs",
-    "test:one-real-text-test": "node scripts/test-one-real-text-test.mjs"
+    "test:one-real-text-test": "node scripts/test-one-real-text-test.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",

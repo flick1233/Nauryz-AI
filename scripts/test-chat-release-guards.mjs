@@ -39,7 +39,7 @@ assert.ok(source.includes('role="alert"')); assert.ok(source.includes("historyEr
 function componentBox(lang, fetch) {
   const box = { ...stream, ...context, Date, AbortController, fetch, useCallback: fn => fn,
     messages: [], chats: [{ id: 'active', messages: [] }, { id: 'other', messages: [] }], activeChatId: 'active',
-    input: '', pendingImage: null, pendingVideo: null, isLoading: false, searchMode: false, lang,
+    input: '', pendingImage: null, pendingVideo: null, isLoading: false, isExtractingVideo: false, searchMode: false, lang,
     activeRequestRef: { current: null }, requestIdRef: { current: 0 }, sessionCost: 0 };
   for (const [setter, field] of Object.entries({ setChats: 'chats', setMessages: 'messages', setActiveChatId: 'activeChatId', setIsLoading: 'isLoading', setSessionCost: 'sessionCost' })) {
     box[setter] = value => box[field] = typeof value === 'function' ? value(box[field]) : value;
