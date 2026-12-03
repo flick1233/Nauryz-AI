@@ -18,7 +18,7 @@
   --color-neutral-100: #ece6d9; --color-neutral-200: #e2dacb; --color-neutral-300: #cfc5b2; --color-neutral-400: #a59c8c;
   --color-neutral-500: #7d7a6f; --color-neutral-600: #5f6a63; --color-neutral-700: #45524b; --color-neutral-800: #2c3832; --color-neutral-900: #14231d;
 
-  --font-body: var(--font-onest), 'Onest', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body: 'Onest', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-heading: var(--font-body);
   --radius-sm: 8px; --radius-md: 10px; --radius-lg: 14px;
   --shadow-sm: none; --shadow-md: 0 10px 30px -18px #0005; --shadow-lg: 0 30px 70px -30px #0008;
