@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback, useId } from 'react';
-import { Menu, Plus, Camera, Mic, Send, X, Square, Globe, Calculator, ChevronLeft, Sun, Moon, ArrowUpRight, Activity, Feather, Wheat, ShieldCheck, MessageSquare } from 'lucide-react';
+import { Menu, Plus, Camera, Mic, Send, X, Square, Globe, Calculator, ChevronLeft, Sun, Moon, ArrowUpRight, ShieldCheck, MessageSquare } from 'lucide-react';
 import { WORKSPACE_COPY } from '@/lib/workspace-copy';
 import { buildChatContext, messagesForRetry } from '@/lib/chat-context';
 import { interruptedReplyText, recoverInterruptedMessages } from '@/lib/chat-recovery';
@@ -173,11 +173,11 @@ function LogoMark({ className = '', decorative = false }: { className?: string; 
 }
 
 // Mark plus the NAURYZ wordmark, for the sidebar brand block.
-function Logo({ className = '' }: { className?: string }) {
+function Logo({ className = '', sub }: { className?: string; sub?: string }) {
   return (
     <span className={`nauryz-lockup ${className}`} role="img" aria-label="Nauryz AI">
       <LogoMark decorative />
-      <span className="nauryz-word" aria-hidden="true">NAURYZ</span>
+      <span className="nauryz-word" aria-hidden="true">NAURYZ{sub && <small>{sub}</small>}</span>
     </span>
   );
 }
@@ -188,28 +188,38 @@ function Logo({ className = '' }: { className?: string }) {
 // accent-colored text sitting directly on the page/card background (see SEVERITY_STYLE
 // and .chat-del:hover for why: accent-700/800 text hardcoded on a bg that flips dark
 // would go near-invisible — this token flips instead so the text stays readable).
-function themeVars(darkMode: boolean): React.CSSProperties {
-  if (!darkMode) return { ['--color-accent-onbg' as any]: '#235c49' };
-  return {
-    ['--color-accent-onbg' as any]: '#a2d9b5',
-    ['--color-bg' as any]: '#111d1a',
-    ['--color-surface' as any]: '#1b2b25',
-    ['--color-text' as any]: '#edf4ed',
-    ['--color-divider' as any]: '#35483e',
-    ['--color-neutral-100' as any]: '#14211c',
-    ['--color-neutral-200' as any]: '#21372d',
-    ['--color-neutral-300' as any]: '#3c5145',
-    ['--color-neutral-400' as any]: '#708477',
-    ['--color-neutral-500' as any]: '#9fb0a3',
-    ['--color-neutral-600' as any]: '#b0c1b4',
-    ['--color-neutral-700' as any]: '#c6d4c9',
-    ['--color-neutral-800' as any]: '#e0e9e1',
-    ['--color-neutral-900' as any]: '#f1f6f0',
-    ['--color-accent-100' as any]: '#213e30',
-    ['--color-accent-800' as any]: '#b5e1c3',
-    ['--color-accent-2-100' as any]: '#304025',
-    ['--color-accent-2-800' as any]: '#d4e6b5',
-  };
+// Theme tokens live in workspace.css on <html> (:root / :root.theme-dark), so dialogs
+// rendered outside the layout get the same theme.
+
+// Қошқар мүйіз (ram's horn) — the base motif of Kazakh ornament, drawn in a 60×40 box.
+const HORN_PATH = 'M30 39V24M30 24C30 11 19 6 12.5 11.5C7 16.5 10.5 25 17 23.5C21.5 22.5 20.5 16.5 16.5 17M30 24C30 11 41 6 47.5 11.5C53 16.5 49.5 25 43 23.5C38.5 22.5 39.5 16.5 43.5 17';
+
+// Шаңырақ (yurt crown) as a thin-line technical drawing; only the tick scale moves, slowly.
+function ShanyrakDrawing({ shanyrakNote, hornNote }: { shanyrakNote: string; hornNote: string }) {
+  return (
+    <div className="sh-drawing" aria-hidden="true">
+      <svg viewBox="-220 -220 440 440">
+        <circle r="200" className="sh-line" />
+        <circle r="176" className="sh-line" strokeDasharray="1 5" />
+        <g className="sh-ticks">
+          {Array.from({ length: 36 }, (_, i) => <line key={i} x1="0" y1="-146" x2="0" y2="-160" transform={`rotate(${i * 10})`} />)}
+        </g>
+        <g className="sh-horns">
+          {[0, 90, 180, 270].map(a => <path key={a} d={HORN_PATH} vectorEffect="non-scaling-stroke" transform={`rotate(${a}) translate(-16 -214) scale(${32 / 60} ${21 / 40})`} />)}
+        </g>
+        <path className="sh-line-2" d="M-200 0H-140M140 0H200M90 -90L150 -150H215M-90 90L-150 150H-215" />
+        <g className="sh-brass">
+          <circle r="128" strokeWidth="1.2" />
+          <circle r="120" strokeWidth=".6" strokeOpacity=".6" />
+          <path strokeWidth="1.4" strokeOpacity=".85" d="M-117 -36Q0 -72 117 -36M-118 0Q0 -36 118 0M-117 36Q0 0 117 36M-36 -117Q-72 0 -36 117M0 -118Q-36 0 0 118M36 -117Q0 0 36 117" />
+        </g>
+        <circle r="62" className="sh-core" />
+      </svg>
+      <div className="sh-logo"><LogoMark decorative /></div>
+      <div className="sh-callout sh-callout-a"><span>Шаңырақ</span>{shanyrakNote}</div>
+      <div className="sh-callout sh-callout-b"><span>Қошқар мүйіз</span>{hornNote}</div>
+    </div>
+  );
 }
 
 // Низкоопаcity фоновый паттерн (пшеница/лист/яйцо/перо) — design_handoff README
@@ -569,7 +579,7 @@ export default function NauryzAI() {
   const [calcHeads, setCalcHeads] = useState(50);
   const [searchMode, setSearchMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(true);
   const [lang, setLang] = useState<'ru' | 'kk'>('ru');
   const [preferencesReady, setPreferencesReady] = useState(false);
   const [historyReady, setHistoryReady] = useState(false);
@@ -615,6 +625,10 @@ export default function NauryzAI() {
   }, []);
   // Do not overwrite stored preferences with the initial SSR defaults before hydration.
   useEffect(() => { if (preferencesReady) try { localStorage.setItem('nauryz-dark', darkMode ? '1' : '0'); } catch {} }, [darkMode, preferencesReady]);
+  useEffect(() => {
+    document.documentElement.classList.toggle('theme-dark', darkMode);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', darkMode ? '#0c1714' : '#f3eee3');
+  }, [darkMode]);
   useEffect(() => {
     if (!preferencesReady) return;
     document.documentElement.lang = lang;
@@ -905,7 +919,6 @@ export default function NauryzAI() {
   const isAnalyzingPhoto = !!(pendingSourceMsg?.image || pendingSourceMsg?.frames);
   const ui = UI[lang];
   const design = WORKSPACE_COPY[lang];
-  const topicIcons = [Activity, Feather, Wheat, ShieldCheck];
 
   const Composer = (
     <div className="composer-area">
@@ -934,15 +947,15 @@ export default function NauryzAI() {
 
   return (
     <>
-      <div className={`layout workspace-v2 ${darkMode ? 'theme-dark' : ''}`} style={{ ...themeVars(darkMode), position: 'relative' }}>
+      <div className={`layout workspace-v2 ${darkMode ? 'theme-dark' : ''}`} style={{ position: 'relative' }}>
         {sidebarOpen && <div className="sb-overlay" onClick={() => setSidebarOpen(false)} />}
 
         {/* SIDEBAR */}
         <aside ref={sidebarRef} aria-label={ui.historySection} className={`sidebar ${sidebarOpen ? '' : 'closed'}`}>
+          <div className="sb-band" aria-hidden="true" />
           <div className="sb-brand">
             <div style={{ flex: 1, minWidth: 0 }}>
-              <Logo className="sb-brand-logo" />
-              <div className="sb-brand-sub"><span className="brand-ai-tag">AI</span>{ui.subtitle}</div>
+              <Logo className="sb-brand-logo" sub={design.brandSub} />
             </div>
             <button className="sb-hide-btn" onClick={() => setSidebarOpen(false)} aria-label={ui.ariaHideHistory}><ChevronLeft size={16} strokeWidth={2.75} /></button>
           </div>
@@ -952,7 +965,7 @@ export default function NauryzAI() {
           <button className="sb-tool" onClick={() => setShowFeedCalc(true)}><Calculator size={17} aria-hidden="true" />{ui.feedCalcBtn}<ArrowUpRight size={15} aria-hidden="true" /></button>
           <div className="sb-section-label">{ui.historySection}</div>
           <div className="sb-chats">
-            {chats.length === 0 && <div style={{ padding: '12px 10px', fontSize: 11, color: '#abc1a4', textAlign: 'center' }}>{ui.noChats}</div>}
+            {chats.length === 0 && <div className="sb-empty">{ui.noChats}</div>}
             {chats.slice().reverse().map(chat => {
               const lastMsg = chat.messages[chat.messages.length - 1];
               return (
@@ -968,16 +981,12 @@ export default function NauryzAI() {
             })}
           </div>
 
-          <div className="sb-note"><ShieldCheck size={18} aria-hidden="true" /><p>{design.sidebarNote}</p><span>{design.local}</span></div>
-          <div className="sb-footer">
-            <div className="sb-avatar">Ф</div>
-            <span className="sb-footer-label">{ui.farmer}</span>
-            {sessionCost > 0 && <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--color-neutral-500)' }}>≈ ${sessionCost.toFixed(4)}</span>}
-          </div>
+          <div className="sb-note"><ShieldCheck size={16} aria-hidden="true" /><span>{design.local}</span></div>
         </aside>
 
         {/* MAIN */}
         <main className="main">
+          <div className="kerege-layer" aria-hidden="true" />
           {historyError && <div role="alert" style={{ padding: '10px 16px', background: 'var(--color-neutral-100)', color: 'var(--color-neutral-900)', borderBottom: '1px solid var(--color-neutral-300)' }}>
             {historyError === 'read'
               ? (lang === 'kk' ? 'Тарих жүктелмеді. Бұрынғы деректер қайта жазылмады; жаңа өзгерістер сақталмайды.' : 'Не удалось загрузить историю. Старые данные не перезаписаны; новые изменения не сохраняются.')
@@ -991,9 +1000,6 @@ export default function NauryzAI() {
             <button className={`pill-btn ${searchMode ? 'on' : ''}`} onClick={() => setSearchMode(!searchMode)} aria-label={searchMode ? ui.searchOn : ui.searchOff} aria-pressed={searchMode} title={searchMode ? ui.searchOn : ui.searchOff}>
               <Globe size={14} strokeWidth={2.75} /><span className="pill-btn-label">{searchMode ? ui.searchOn : ui.searchOff}</span>
             </button>
-            <button className="pill-btn topbar-calculator" onClick={() => setShowFeedCalc(true)} aria-label={ui.feedCalcBtn} title={ui.feedCalcBtn}>
-              <Calculator size={14} strokeWidth={2.75} /><span className="pill-btn-label">{ui.feedCalcBtn}</span>
-            </button>
             <button className="icon-btn" onClick={() => setDarkMode(d => !d)} aria-label={ui.ariaTheme}>
               {darkMode ? <Moon size={16} strokeWidth={2.75} /> : <Sun size={16} strokeWidth={2.75} />}
             </button>
@@ -1006,26 +1012,27 @@ export default function NauryzAI() {
               <div className="empty">
                 <div className="welcome-hero">
                   <div className="welcome-copy"><div className="hero-eyebrow"><span />{design.eyebrow}</div>
-                    <h1 className="empty-heading">{design.title}<br /><span>{design.titleAccent}</span></h1>
+                    <h1 className="empty-heading">{design.titleLine}<br />{design.titlePre}<em>{design.titleAccent}</em>{design.titlePost}</h1>
                     <p className="empty-sub">{design.description}</p>
-                    <div className="hero-languages"><span>RU</span><span>ҚАЗ</span><span>NAURYZ AI</span></div>
+                    <div className="hero-actions">
+                      <button className="hero-btn primary" disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}><Camera size={18} strokeWidth={1.75} aria-hidden="true" />{design.heroPhoto}</button>
+                      <button className="hero-btn ghost" disabled={isLoading} onClick={startVoice}><Mic size={18} strokeWidth={1.75} aria-hidden="true" />{design.heroVoice}</button>
+                    </div>
+                    <dl className="hero-facts">{design.facts.map(([value, label]) => <div key={value}><dt>{value}</dt><dd>{label}</dd></div>)}</dl>
                   </div>
-                  <div className="field-note"><div className="note-top"><Feather size={23} aria-hidden="true" /><span>01 / NAURYZ</span></div><h2>{design.noteTitle}</h2>
-                    <ol>{design.noteItems.map((item, i) => <li key={item}><span>0{i + 1}</span>{item}</li>)}</ol>
-                    <div className="note-foot"><ShieldCheck size={15} aria-hidden="true" />{design.noteFoot}</div>
-                  </div>
+                  <ShanyrakDrawing shanyrakNote={design.shanyrakNote} hornNote={design.hornNote} />
                 </div>
+                <div className="orn-band" aria-hidden="true" />
                 <div className="topics-heading"><h2>{design.start}</h2><span>{design.startSub}</span></div>
                 <div className="quick-grid">
-                  {SUGGESTIONS.slice(0, 4).map((s, i) => {
-                    const TopicIcon = topicIcons[i];
-                    return (
-                    <button key={s.id} className="quick-card" style={{ animationDelay: `${i * 0.06}s` }} onClick={() => askQuickQuestion(s)}>
-                      <span className="quick-card-top"><span className={`topic-icon topic-${i}`}><TopicIcon size={22} aria-hidden="true" /></span><ArrowUpRight size={17} aria-hidden="true" /></span>
-                      <span className="quick-category">{design.categories[i]}</span>
+                  {SUGGESTIONS.slice(0, 4).map((s, i) => (
+                    <button key={s.id} className="quick-card" onClick={() => askQuickQuestion(s)}>
+                      <span className="quick-card-top"><span className="quick-category" lang="kk">{WORKSPACE_COPY.kk.categories[i]}</span><span className="quick-num">0{i + 1}</span></span>
                       <span className="quick-text">{lang === 'kk' ? s.textKk : s.text}</span>
+                      {lang !== 'kk' && <span className="quick-sub">{design.categories[i]}</span>}
+                      <span className="quick-open">{design.open} <ArrowUpRight size={14} aria-hidden="true" /></span>
                     </button>
-                  ); })}
+                  ))}
                 </div>
                 <div className="more-topics"><span>{design.more}</span>{SUGGESTIONS.slice(4).map(s => <button key={s.id} onClick={() => askQuickQuestion(s)}>{lang === 'kk' ? s.textKk : s.text}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>
               </div>
@@ -1077,7 +1084,6 @@ export default function NauryzAI() {
                         {msg.historyTrimmed && <div className="context-note">{lang === 'kk' ? 'Алғашқы сұрақ пен соңғы хабарлар қолданылды. Маңызды мәліметтерді қажет болса қайталаңыз.' : 'Использованы начальный вопрос и последние сообщения. При необходимости повторите важные детали.'}</div>}
                         <div className="msg-time">
                           {msg.timestamp.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
-                          {msg.role === 'assistant' && typeof msg.costUsd === 'number' && <span title={lang === 'kk' ? 'Токен құнының болжамы, іздеу ақысы кірмейді' : 'Оценка стоимости токенов; без платы за веб-поиск'}> · ≈ ${msg.costUsd.toFixed(4)}</span>}
                         </div>
                       </div>
                     </div>
@@ -1107,7 +1113,7 @@ export default function NauryzAI() {
           {pendingVideo && !isExtractingVideo && <div className="preview"><video src={pendingVideo.preview} /><span className="preview-label">🎥 Видео ({pendingVideo.frames.length} кадров)</span><button className="preview-rm" onClick={() => setPendingVideo(null)} aria-label="Убрать"><X size={16} strokeWidth={2.75} /></button></div>}
 
           {requestError && <div className="request-error" role="alert"><span>{requestError}</span><button onClick={() => setRequestError('')}>{ui.ariaClose}</button></div>}
-          <div className="composer-hint">{searchMode ? (lang === 'kk' ? 'Интернеттен іздеу қосулы · қажет кезде өшіріңіз' : 'Интернет-поиск включён · отключайте, когда свежие данные не нужны') : (lang === 'kk' ? 'МАҢЫЗДЫ: шұғыл жағдайда ветеринарға хабарласыңыз' : 'Важные решения проверяйте с ветеринаром. При ухудшении состояния не ждите ответа ИИ.')}</div>
+          {searchMode && <div className="composer-hint">{lang === 'kk' ? 'Интернеттен іздеу қосулы · қажет кезде өшіріңіз' : 'Интернет-поиск включён · отключайте, когда свежие данные не нужны'}</div>}
           {Composer}
         </main>
       </div>
