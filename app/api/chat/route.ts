@@ -6,6 +6,9 @@ import { buildKnowledgeContext, createQueryEmbeddingCache, type RetrievedChunk }
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { buildChatContext, buildTextSystemPrompt, ChatInputError, HEALTH_ASSESSMENT_RULES, prepareMessages } from '@/lib/chat-context';
 
+// Kazakh answers from Sonnet can run past a minute; keep the function alive long enough to finish them.
+export const maxDuration = 120;
+
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0 });
 
 // Ленивая инициализация: RAG по базе знаний — опциональная фича, её отсутствие
@@ -277,7 +280,8 @@ export async function POST(req: NextRequest) {
     if (req.signal.aborted) return new Response(null, { status: 499 });
     const ragContext = knowledge.text;
 
-    const model = hasMedia ? MODEL_VISION : isKazakhConversation(safeMessages) ? MODEL_KAZAKH : MODEL_TEXT;
+    const kazakh = !hasMedia && isKazakhConversation(safeMessages);
+    const model = hasMedia ? MODEL_VISION : kazakh ? MODEL_KAZAKH : MODEL_TEXT;
     const systemPromptText = (hasMedia
       ? SYSTEM_PROMPT_BASE + '\n\n' + VISION_JSON_INSTRUCTIONS + '\n\n' + SAFETY_LANGUAGE
       : buildTextSystemPrompt(safeMessages) + '\n\n' + POULTRY_TRIAGE_RULES)
@@ -332,7 +336,8 @@ export async function POST(req: NextRequest) {
     try {
     stream = client.messages.stream({
       model,
-      max_tokens: hasMedia ? 3072 : 2048,
+      // Kazakh Cyrillic costs about twice the tokens of Russian, so Kazakh answers get a larger budget.
+      max_tokens: hasMedia ? 3072 : kazakh ? 4096 : 2048,
       system,
       messages: anthropicMessages as Anthropic.Messages.MessageParam[],
       ...(webSearch ? { tools: [{ type: 'web_search_20250305' as const, name: 'web_search' as const, max_uses: 1 }] } : {}),
