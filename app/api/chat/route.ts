@@ -28,6 +28,7 @@ const MODEL_VISION = process.env.ANTHROPIC_MODEL_VISION || 'claude-sonnet-5';
 const MODEL_TEXT = process.env.ANTHROPIC_MODEL_TEXT || 'claude-haiku-4-5-20251001';
 // Haiku's Kazakh mixes in Russian words; Kazakh conversations get the stronger model.
 const MODEL_KAZAKH = process.env.ANTHROPIC_MODEL_KAZAKH || MODEL_VISION;
+const KAZAKH_BREVITY = 'Ответ на казахском языке: пиши кратко, не больше 120–150 слов. Сначала главный вывод или действие в 1–2 предложениях, затем 3–5 коротких пунктов. Без вступлений и повторов вопроса. Предупреждения о безопасности и совет обратиться к ветеринару сохраняй, но одной фразой. Если тема большая, предложи уточнить, о чём рассказать подробнее.';
 // Letters that exist in Kazakh Cyrillic but not in Russian.
 const KAZAKH_LETTERS = /[әғқңөұүһіӘҒҚҢӨҰҮҺІ]/;
 // Common Kazakh words spelled without those letters ("Бройлерге жем керек?").
@@ -292,6 +293,8 @@ export async function POST(req: NextRequest) {
     const system: Anthropic.Messages.TextBlockParam[] = [
       { type: 'text', text: systemPromptText, cache_control: { type: 'ephemeral' } },
       ...(ragContext ? [{ type: 'text' as const, text: ragContext }] : [{ type: 'text' as const, text: 'Выдержки из базы знаний для этого ответа не получены. Не утверждай, что проверил базу или справочники. Обозначай неопределённость; интернет-источники используй только если они фактически получены инструментом поиска.' }]),
+      // Kazakh answers are slow to generate, so they are kept short: the farmer sees the whole answer in seconds, not a minute.
+      ...(kazakh ? [{ type: 'text' as const, text: KAZAKH_BREVITY }] : []),
       ...(historyTrimmed ? [{ type: 'text' as const, text: 'Часть старой истории не передана. Начальный вопрос и последние сообщения сохранены. Если важных деталей нет, уточни их, не восстанавливай по догадке.' }] : []),
     ];
 
