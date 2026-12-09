@@ -1020,7 +1020,7 @@ export default function NauryzAI() {
           placeholder={compactComposer ? ui.inputPlaceholderShort : ui.inputPlaceholder} maxLength={8000} disabled={isLoading}
         />
         <input ref={fileRef} type="file" accept="image/*,video/*" style={{ display: 'none' }} onChange={handleFile} />
-        <button className="c-btn c-btn-photo" title={design.mediaHint} disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}><Camera size={15} strokeWidth={2.75} />{ui.photoBtn}</button>
+        <button className="c-btn c-btn-photo" disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}><Camera size={15} strokeWidth={2.75} />{ui.photoBtn}</button>
         <button className={`c-btn c-btn-voice ${isRecording ? 'rec' : ''}`} disabled={isLoading} onClick={isRecording ? () => { recognitionRef.current?.stop(); setIsRecording(false); } : startVoice}>
           <Mic size={15} strokeWidth={2.75} />{isRecording ? ui.recording : ui.voiceBtn}
         </button>
@@ -1106,7 +1106,6 @@ export default function NauryzAI() {
                       <button className="hero-btn primary" disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}><Camera size={18} strokeWidth={1.75} aria-hidden="true" />{design.heroPhoto}</button>
                       <button className="hero-btn ghost" disabled={isLoading} onClick={startVoice}><Mic size={18} strokeWidth={1.75} aria-hidden="true" />{design.heroVoice}</button>
                     </div>
-                    <p className="hero-media-hint">{design.mediaHint}</p>
                   </div>
                   {/* Decoration only on the start screen: no captions, the meaning lives in About. */}
                   <ShanyrakDrawing />

@@ -255,7 +255,7 @@ body { -webkit-font-smoothing: antialiased; }
   .demo-strip { justify-content: flex-start; padding: 7px 16px; font-size: 12px; }
   .demo-detail { display: none; }
 
-  .workspace-v2 .empty { padding: 26px 18px 22px; overflow: hidden; }
+  .workspace-v2 .empty { padding: 26px 18px 22px; flex: 0 0 auto; overflow: hidden; overflow-x: clip; overflow-y: visible; }
   .welcome-hero { grid-template-columns: 1fr; gap: 0; position: relative; }
   .welcome-copy { position: relative; z-index: 1; }
   .sh-drawing { position: absolute; right: -96px; top: -46px; width: 250px; max-width: none; opacity: .45; z-index: 0; }
