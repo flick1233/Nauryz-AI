@@ -61,10 +61,24 @@ export function StartScreen({ design, lang, suggestions, photoDisabled, voiceDis
   const [aTitle, aText, aCta] = design.featureA;
   const [bTitle, bText, bCta] = design.featureB;
 
+  const home = useRef<HTMLDivElement>(null);
+  // Sections and cards slide in as they scroll into view. The class is added here, so without JS nothing is hidden.
+  useEffect(() => {
+    const root = home.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return;
+    const items = root.querySelectorAll<HTMLElement>('.story, .badges, .carousel, .tcard, .feature, .more-title, .mcard, .home-foot');
+    const io = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.12 });
+    items.forEach(el => { el.classList.add('js-reveal'); io.observe(el); });
+    return () => io.disconnect();
+  }, []);
+
   return (
-    <div className="home">
+    <div className="home" ref={home}>
       {/* 1. Big picture with the promise */}
       <section className="hero">
+        <span className="hero-photo" aria-hidden="true" />
+        <span className="hero-sun" aria-hidden="true" />
+        <span className="hero-haze" aria-hidden="true" />
         <div className="hero-inner">
           <p className="mono-label hero-label">{design.eyebrow}</p>
           <h1 className="hero-title">{design.titleLine}<br />{design.titlePre}<em>{design.titleAccent}</em>{design.titlePost}</h1>
