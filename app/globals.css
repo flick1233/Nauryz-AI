@@ -417,10 +417,6 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   .topbar .pill-btn-label { display: none; }
   .topbar .pill-btn { padding: 0 12px; }
 }
-/* the logo already opens About */
-@media (max-width: 1100px) {
-  .topbar-nav button:last-child { display: none; }
-}
 /* photo, voice and calculator stay on the start screen itself */
 @media (max-width: 900px) {
   .topbar-nav { display: none; }
