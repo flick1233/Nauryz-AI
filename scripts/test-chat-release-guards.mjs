@@ -14,7 +14,7 @@ const loadStart = source.indexOf("  useEffect(() => {\n    try {\n      const sa
 assert.ok(loadStart > 0);
 const hydration = source.slice(loadStart, source.indexOf('  // Persist questions', loadStart));
 const saveStart = source.lastIndexOf('  useEffect(() => {', source.indexOf('// Never replace existing storage'));
-const persistence = source.slice(saveStart, source.indexOf('  useEffect(() => { bottomRef', saveStart));
+const persistence = source.slice(saveStart, source.indexOf('  // One scroll owner for the feed.', saveStart));
 function storageBox(storage) {
   const box = { historyReady: false, historyError: null, chats: [], localStorage: storage, useEffect: fn => fn(),
     setHistoryReady: v => box.historyReady = v, setHistoryError: v => box.historyError = v,

@@ -750,7 +750,18 @@ export default function NauryzAI() {
     try { localStorage.setItem('nauryz-v4', JSON.stringify(chats)); setHistoryError(null); }
     catch { setHistoryError('write'); }
   }, [chats, historyReady]);
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isLoading]);
+  // One scroll owner for the feed. Restarting a smooth scroll on every streamed chunk made the screen
+  // shake, so only a newly added message glides into view; growing text follows instantly, and only
+  // while the reader is already near the bottom.
+  const messageCountRef = useRef(0);
+  useEffect(() => {
+    const box = document.querySelector<HTMLElement>('.content');
+    if (!box) return;
+    const added = messages.length !== messageCountRef.current;
+    messageCountRef.current = messages.length;
+    if (added) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+    else if (box.scrollHeight - box.scrollTop - box.clientHeight < 160) box.scrollTop = box.scrollHeight;
+  }, [messages, isLoading]);
   useEffect(() => { if (!input && textareaRef.current) textareaRef.current.style.height = 'auto'; }, [input]);
   useEffect(() => () => {
     requestIdRef.current += 1;
