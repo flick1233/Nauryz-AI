@@ -3,11 +3,10 @@
 import { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { Menu, Plus, Camera, Mic, Send, X, Square, Globe, Calculator, ChevronLeft, Sun, Moon, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { WORKSPACE_COPY } from '@/lib/workspace-copy';
+import { StartScreen } from './start-screen';
 import { buildChatContext, messagesForRetry } from '@/lib/chat-context';
 import { interruptedReplyText, recoverInterruptedMessages } from '@/lib/chat-recovery';
 import { firstControlMarker, readChatStream, requireStreamBody, visibleStreamText, streamCostUsd, streamHistoryTrimmed, streamSources, isIncompleteReply } from '@/lib/chat-stream';
-import './nauryz.css';
-import './workspace.css';
 
 interface ImageData { data: string; mediaType: string; preview: string }
 type Severity = 'low' | 'medium' | 'high' | 'critical';
@@ -41,29 +40,14 @@ const SEVERITY_STYLE: Record<Severity, { bar: string; text: string; bg: string }
 
 const SUGGESTIONS = [
   { id: 'lame', emoji: '🐔', text: 'Курица хромает, что делать?', textKk: 'Тауық ақсайды, не істеу керек?' },
-  { id: 'eggs', emoji: '🥚', text: 'Куры перестали нести яйца', textKk: 'Тауықтар жұмыртқа баспай қалды' },
-  { id: 'feed', emoji: '🌾', text: 'Норма корма для бройлеров', textKk: 'Бройлерге жем нормасы' },
+  { id: 'eggs', emoji: '🥚', text: 'Куры перестали нести яйца', textKk: 'Тауықтар жұмыртқаламай қалды' },
+  { id: 'feed', emoji: '🌾', text: 'Норма корма для бройлеров', textKk: 'Бройлерге арналған жем нормасы' },
   { id: 'vitamin', emoji: '🌿', text: 'Признаки авитаминоза у кур', textKk: 'Тауықтардағы авитаминоз белгілері' },
-  { id: 'newcastle', emoji: '🦠', text: 'Болезнь Ньюкасла — симптомы', textKk: 'Ньюкасл ауруы — белгілері' },
+  { id: 'birdflu', emoji: '🦠', text: 'Птичий грипп — признаки', textKk: 'Құс тұмауы — белгілері' },
   { id: 'subsidy', emoji: '📋', text: 'Субсидии МСХ РК 2026', textKk: 'ҚР АШМ субсидиялары 2026' },
-  { id: 'bizplan', emoji: '📈', text: 'Бизнес-план птицефабрики', textKk: 'Құс фабрикасының бизнес-жоспары' },
+  { id: 'bizplan', emoji: '📈', text: 'Бизнес-план птицефабрики', textKk: 'Құс фабрикасына арналған бизнес-жоспар' },
   { id: 'breeding', emoji: '🔬', text: 'Селекция бройлеров — кроссы', textKk: 'Бройлер селекциясы — кросстар' },
 ];
-
-// Photo above each start topic: older users recognise a picture faster than a heading.
-// Files live in public/topics/<id>.jpg; until one exists the card shows a large emoji tile.
-function TopicPhoto({ id, emoji }: { id: string; emoji: string }) {
-  const [failed, setFailed] = useState(false);
-  const img = useRef<HTMLImageElement>(null);
-  // The SSR <img> can fail before hydration attaches onError.
-  useEffect(() => { if (img.current?.complete && !img.current.naturalWidth) setFailed(true); }, []);
-  return (
-    <span className="quick-photo" aria-hidden="true">
-      {failed ? <span className="quick-photo-emoji">{emoji}</span>
-        : <img ref={img} src={`/topics/${id}.jpg`} alt="" onError={() => setFailed(true)} />}
-    </span>
-  );
-}
 
 // Инлайн-калькулятор в чате (клик на "Норма корма для бройлеров") — design_handoff README.
 const AGE_GROUPS = [
@@ -97,7 +81,7 @@ const SPECIES: { id: Species; emoji: string; subtypes?: string[] }[] = [
 ];
 const BIRD_LABELS: Record<'ru' | 'kk', Record<string, string>> = {
   ru: { chicken: 'Курица', quail: 'Перепел', goose: 'Гусь', duck: 'Утка', turkey: 'Индейка', broiler: 'Бройлер', layer: 'Несушка', common: 'Обычная', meat: 'Мясной', egg: 'Яичный' },
-  kk: { chicken: 'Тауық', quail: 'Бөдене', goose: 'Қаз', duck: 'Үйрек', turkey: 'Күркетауық', broiler: 'Бройлер', layer: 'Жұмыртқалағыш', common: 'Қарапайым', meat: 'Етті', egg: 'Жұмыртқалы' },
+  kk: { chicken: 'Тауық', quail: 'Бөдене', goose: 'Қаз', duck: 'Үйрек', turkey: 'Күркетауық', broiler: 'Бройлер', layer: 'Жұмыртқалағыш', common: 'Жай тауық', meat: 'Ет бағыты', egg: 'Жұмыртқа бағыты' },
 };
 function feedCalcRange(species: Species, subtype: string | undefined, ageValue: number, ageUnit: 'days' | 'weeks') {
   const ageDays = ageUnit === 'weeks' ? ageValue * 7 : ageValue;
@@ -159,15 +143,15 @@ const UI: Record<'ru' | 'kk', UiDict> = {
   kk: {
     subtitle: 'Агро-көмекші', emptyHeading: 'Сәлем! Немен көмектесейін?', emptySubtitle: 'Құстардың жағдайы, жем және шаруашылық есебі туралы сұраңыз. Жағдайды сипаттаңыз немесе фото тіркеңіз.',
     inputPlaceholder: 'Мәселені сипаттаңыз немесе сұрақ қойыңыз…', inputPlaceholderShort: 'Мәселені сипаттаңыз…', recording: 'Жазылуда…', photoBtn: 'Фото / видео', voiceBtn: 'Дауыс',
-    ariaHideHistory: 'Тарихты жасыру', ariaShowHistory: 'Тарихты көрсету', ariaClose: 'Жабу', ariaRemove: 'Алып тастау', ariaStop: 'Тоқтату', ariaSend: 'Жіберу', ariaDeleteChat: 'Чатты жою', ariaTheme: 'Тақырып',
+    ariaHideHistory: 'Тарихты жасыру', ariaShowHistory: 'Тарихты көрсету', ariaClose: 'Жабу', ariaRemove: 'Алып тастау', ariaStop: 'Тоқтату', ariaSend: 'Жіберу', ariaDeleteChat: 'Чатты жою', ariaTheme: 'Күндізгі / түнгі режим',
     newChat: 'Жаңа чат', newChatTitle: 'Жаңа чат', chatFallback: 'Чат', historySection: 'Тарих', noChats: 'Чаттар жоқ', farmer: 'Фермер',
     searchOn: 'Веб-іздеу қосулы', searchOff: 'Веб-іздеу өшірулі', feedCalcBtn: 'Жем нормасының калькуляторы',
-    tagInspection: 'Қарау', tagSymptoms: 'Белгілер', tagCauses: 'Ықтимал себептер', detailBtn: 'Толық талдау →', tagClarify: 'Нақтылау сұрақтары', probableDirections: '⚠️ Ықтимал бағыттар',
+    tagInspection: 'Не көрінеді', tagSymptoms: 'Белгілер', tagCauses: 'Ықтимал себептер', detailBtn: 'Толық талдау →', tagClarify: 'Нақтылау сұрақтары', probableDirections: '⚠️ Ықтимал бағыттар',
     diagnosisTitle: 'Алдын ала бағалау', causesHeading: 'Ықтимал себептер', homeCareHeading: '🏠 Ветеринарға дейінгі күтім', vetHeading: 'Ветеринарға қашан жүгіну керек', doneSaveBtn: 'Түсінікті, тарихқа сақтау',
-    inlineCalcTitle: '🧮 Бройлерге арналған жем калькуляторы', calcAgeLabel: 'Құстың жасы', calcHeadsLabel: 'Бас саны', calcResultPrefix: 'Тәуліктік норма', calcProteinLabel: 'Жемдегі белок:', calcWaterNote: 'Су жемнің көлемінен шамамен екі есе көп қажет, әсіресе ысықта.', calcHeadsShort: 'бас',
+    inlineCalcTitle: '🧮 Бройлерге арналған жем калькуляторы', calcAgeLabel: 'Құстың жасы', calcHeadsLabel: 'Бас саны', calcResultPrefix: 'Тәуліктік норма', calcProteinLabel: 'Жемдегі ақуыз:', calcWaterNote: 'Су жемнен шамамен екі есе көп керек, ыстықта одан да көп.', calcHeadsShort: 'бас',
     feedCalcTitle: 'Жем нормасының калькуляторы', birdTypeLabel: 'Құс түрі', ageLabel: 'Жасы', headsLabel: 'Бас саны', priceLabel: 'Жемнің 1 кг бағасы, ₸ (міндетті емес)', pricePlaceholder: 'Мысалы, 250',
-    resultLabel: 'Нәтиже', perHeadSub: 'бір басқа тәулігіне', dailySub: 'кг/тәулігіне бүкіл үйірге', monthlySub: 'кг айына', costSub: 'айына жемге', waterSub: 'Тәуліктік судың болжамды шығыны', doneBtn: 'Дайын',
-    subtypeLabel: 'Бағыты', calcBaseNote: 'Бұл — бағдар. Нақты норманы жем қапшығынан қараңыз немесе чатта көмекшіден сұраңыз.', calcGreensNote: 'Бұл — дән мен құрама жемге бағдар. Қаз бен үйрекке шөп пен көкті еркін беріңіз.', unitDays: 'Күн', unitWeeks: 'Апта',
+    resultLabel: 'Нәтиже', perHeadSub: 'бір басқа тәулігіне', dailySub: 'кг тәулігіне, барлық құсқа', monthlySub: 'кг айына', costSub: 'айына жемге', waterSub: 'Тәулігіне шамамен қажет су', doneBtn: 'Дайын',
+    subtypeLabel: 'Бағыты', calcBaseNote: 'Бұл — бағдар. Нақты норманы жем қапшығынан қараңыз немесе чатта көмекшіден сұраңыз.', calcGreensNote: 'Бұл — дән мен құрама жемге арналған бағдар. Қаз бен үйрекке шөп пен көк балаусаны еркін беріңіз.', unitDays: 'Күн', unitWeeks: 'Апта',
     analyzingTitle: '📸 Фотоны талдап жатырмын…', analyzingCaption: 'Суреттен белгілерді анықтап жатырмын…',
     langToggle: 'RU',
   },
@@ -175,7 +159,7 @@ const UI: Record<'ru' | 'kk', UiDict> = {
 
 // Логотип-росток из design-handoff (Nauryz AI - Web.dc.html) — воспроизведён как есть, не заменён на Lucide.
 // Keep the Kazakh welcome copy aligned with the preliminary-assessment safety wording.
-UI.kk.emptySubtitle = 'Құс шаруашылығы туралы сұрақ қой немесе тауық/қораның фотосын тірке — алдын ала бағалап, қауіпсіз келесі қадамдарды ұсынамын';
+UI.kk.emptySubtitle = 'Құс шаруашылығы туралы сұрақ қойыңыз немесе тауықтың не құс қораның фотосын тіркеңіз — алдын ала бағалап, қауіпсіз келесі қадамдарды ұсынамын';
 
 // Vector redraw of the original logo (public/brand/nauryz-logo.png): egg, rooster and a
 // "circuit" comb. Colors come from --logo-line / --logo-accent so it sits on any surface
@@ -667,7 +651,7 @@ export default function NauryzAI() {
   const [calcHeads, setCalcHeads] = useState(50);
   const [searchMode, setSearchMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [darkMode, setDarkMode] = useState(true);
+  const [darkMode, setDarkMode] = useState(false);
   const [lang, setLang] = useState<'ru' | 'kk'>('ru');
   const [preferencesReady, setPreferencesReady] = useState(false);
   const [historyReady, setHistoryReady] = useState(false);
@@ -687,8 +671,8 @@ export default function NauryzAI() {
   const activeRequestRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
 
-  useEffect(() => { setSidebarOpen(window.innerWidth >= 768); }, []);
-  // The one-row mobile composer (workspace.css, max-width 767px) needs a placeholder that fits.
+  useEffect(() => { setSidebarOpen(false); }, []);
+  // The one-row mobile composer (globals.css, max-width 767px) needs a placeholder that fits.
   const [compactComposer, setCompactComposer] = useState(false);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 767px)');
@@ -715,7 +699,7 @@ export default function NauryzAI() {
   useEffect(() => { if (preferencesReady) try { localStorage.setItem('nauryz-dark', darkMode ? '1' : '0'); } catch {} }, [darkMode, preferencesReady]);
   useEffect(() => {
     document.documentElement.classList.toggle('theme-dark', darkMode);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', darkMode ? '#0c1714' : '#f3eee3');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', darkMode ? '#12170e' : '#ebe6dc');
   }, [darkMode]);
   useEffect(() => {
     if (!preferencesReady) return;
@@ -761,7 +745,7 @@ export default function NauryzAI() {
     const id = Date.now().toString();
     setChats(prev => [...prev.map(chat => chat.id === activeChatId ? { ...chat, messages: isLoading ? recoverInterruptedMessages(messages, interruptedReplyText(lang)) : messages } : chat), { id, title: lang === 'kk' ? 'Жаңа чат' : 'Новый чат', messages: [], createdAt: new Date() }]);
     setActiveChatId(id); setMessages([]); setSessionCost(0);
-    if (window.innerWidth < 768) setSidebarOpen(false);
+    setSidebarOpen(false);
   };
 
   const switchChat = (chatId: string) => {
@@ -772,7 +756,7 @@ export default function NauryzAI() {
     if (activeChatId) setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: isLoading ? recoverInterruptedMessages(messages, interruptedReplyText(lang)) : messages } : c));
     const chat = chats.find(c => c.id === chatId);
     if (chat) { setActiveChatId(chatId); setMessages(recoverInterruptedMessages(chat.messages, interruptedReplyText(lang))); setSessionCost(0); }
-    if (window.innerWidth < 768) setSidebarOpen(false);
+    setSidebarOpen(false);
   };
 
   const deleteChat = (chatId: string, e: React.MouseEvent) => {
@@ -822,7 +806,7 @@ export default function NauryzAI() {
     setIsExtractingVideo(true);
     const url = URL.createObjectURL(file);
     const v = document.createElement('video'); v.src = url; v.muted = true; v.playsInline = true;
-    const fail = () => { setIsExtractingVideo(false); URL.revokeObjectURL(url); setRequestError(lang === 'kk' ? 'Видеоны өңдеу мүмкін болмады. 20 секундқа дейінгі ролик не фото қолданыңыз.' : 'Не удалось обработать видео. Выберите ролик до 20 секунд или прикрепите фото.'); };
+    const fail = () => { setIsExtractingVideo(false); URL.revokeObjectURL(url); setRequestError(lang === 'kk' ? 'Видеоны өңдеу мүмкін болмады. Қысқа ролик не фото жіберіп көріңіз.' : 'Не удалось обработать видео. Попробуйте короткий ролик или фото.'); };
     v.onloadedmetadata = async () => {
       try {
         if (!Number.isFinite(v.duration) || v.duration <= 0 || v.duration > 20 || !v.videoWidth || !v.videoHeight) throw new Error('Invalid video');
@@ -1040,7 +1024,6 @@ export default function NauryzAI() {
 
         {/* SIDEBAR */}
         <aside ref={sidebarRef} aria-label={ui.historySection} className={`sidebar ${sidebarOpen ? '' : 'closed'}`}>
-          <div className="sb-band" aria-hidden="true" />
           <div className="sb-brand">
             {/* The wordmark is the way into project info (About), like a site logo. */}
             <button className="brand-btn" onClick={() => setShowAbout(true)} aria-label={'Nauryz AI — ' + design.about} title={design.about}>
@@ -1074,58 +1057,44 @@ export default function NauryzAI() {
 
         {/* MAIN */}
         <main className="main">
-          <div className="kerege-layer" aria-hidden="true" />
           {historyError && <div role="alert" style={{ padding: '10px 16px', background: 'var(--color-neutral-100)', color: 'var(--color-neutral-900)', borderBottom: '1px solid var(--color-neutral-300)' }}>
             {historyError === 'read'
               ? (lang === 'kk' ? 'Тарих жүктелмеді. Бұрынғы деректер қайта жазылмады; жаңа өзгерістер сақталмайды.' : 'Не удалось загрузить историю. Старые данные не перезаписаны; новые изменения не сохраняются.')
               : (lang === 'kk' ? 'Чат тарихы сақталмады. Терезені жаппаңыз: қайта жүктегенде соңғы хабарлар жоғалуы мүмкін.' : 'История чата не сохранена. Не закрывайте окно: после перезагрузки последние сообщения могут быть потеряны.')}
           </div>}
-          <div className="topbar">
-            {!sidebarOpen && <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label={ui.ariaShowHistory}><Menu size={16} strokeWidth={2.75} /></button>}
-            {!sidebarOpen && <button className="brand-btn topbar-brand-btn" onClick={() => setShowAbout(true)} aria-label={'Nauryz AI — ' + design.about} title={design.about}><LogoMark className="topbar-logo" decorative /></button>}
-            <div className="topbar-context"><span>{design.workspace}</span><div className="topbar-title">{isEmpty ? design.assistant : (messages[0]?.content || ui.chatFallback)}</div></div>
-            <div className="topbar-spacer" />
-            <button className={`pill-btn ${searchMode ? 'on' : ''}`} onClick={() => setSearchMode(!searchMode)} aria-label={searchMode ? ui.searchOn : ui.searchOff} aria-pressed={searchMode} title={searchMode ? ui.searchOn : ui.searchOff}>
-              <Globe size={14} strokeWidth={2.75} /><span className="pill-btn-label">{searchMode ? ui.searchOn : ui.searchOff}</span>
-            </button>
-            <button className="icon-btn" onClick={() => setDarkMode(d => !d)} aria-label={ui.ariaTheme}>
-              {darkMode ? <Moon size={16} strokeWidth={2.75} /> : <Sun size={16} strokeWidth={2.75} />}
-            </button>
-            <button className="icon-btn lang-btn" onClick={() => setLang(l => l === 'ru' ? 'kk' : 'ru')} aria-label={lang === 'kk' ? 'Тіл: қазақша. Орысшаға ауысу' : 'Язык: русский. Переключить на казахский'}>{ui.langToggle}</button>
-          </div>
+          <header className="topbar">
+            <div className="topbar-left">
+              <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label={ui.ariaShowHistory}><Menu size={18} aria-hidden="true" /></button>
+              <button className="brand-btn" onClick={() => setShowAbout(true)} aria-label={'Nauryz AI — ' + design.about} title={design.about}><Logo className="topbar-logo" /></button>
+            </div>
+            {isEmpty ? (
+              <nav className="topbar-nav" aria-label={design.workspace}>
+                <button disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}>{design.heroPhoto}</button>
+                <button disabled={isLoading} onClick={startVoice}>{design.heroVoice}</button>
+                <button onClick={() => setShowFeedCalc(true)}>{ui.feedCalcBtn}</button>
+                <button onClick={() => setShowAbout(true)}>{design.about}</button>
+              </nav>
+            ) : <div className="topbar-title">{messages[0]?.content || ui.chatFallback}</div>}
+            <div className="topbar-right">
+              <button className={`pill-btn ${searchMode ? 'on' : ''}`} onClick={() => setSearchMode(!searchMode)} aria-label={searchMode ? ui.searchOn : ui.searchOff} aria-pressed={searchMode} title={searchMode ? ui.searchOn : ui.searchOff}>
+                <Globe size={16} aria-hidden="true" /><span className="pill-btn-label">{searchMode ? ui.searchOn : ui.searchOff}</span>
+              </button>
+              <button className="icon-btn" onClick={() => setDarkMode(d => !d)} aria-label={ui.ariaTheme}>
+                {darkMode ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}
+              </button>
+              <button className="icon-btn lang-btn" onClick={() => setLang(l => l === 'ru' ? 'kk' : 'ru')} aria-label={lang === 'kk' ? 'Тіл: қазақша. Орысшаға ауысу' : 'Язык: русский. Переключить на казахский'}>{ui.langToggle}</button>
+            </div>
+          </header>
           {demoMode && <div className="demo-strip" role="status"><span className="demo-dot" /><strong>{design.demo}</strong><span className="demo-detail">{design.demoDetail}</span></div>}
 
           <div className="content" aria-busy={isLoading}>
             {isEmpty ? (
-              <div className="empty">
-                <div className="welcome-hero">
-                  <div className="welcome-copy"><div className="hero-eyebrow"><span />{design.eyebrow}</div>
-                    <h1 className="empty-heading">{design.titleLine}<br />{design.titlePre}<em>{design.titleAccent}</em>{design.titlePost}</h1>
-                    <p className="empty-sub">{design.description}</p>
-                    <div className="hero-actions">
-                      <button className="hero-btn primary" disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}><Camera size={18} strokeWidth={1.75} aria-hidden="true" />{design.heroPhoto}</button>
-                      <button className="hero-btn ghost" disabled={isLoading} onClick={startVoice}><Mic size={18} strokeWidth={1.75} aria-hidden="true" />{design.heroVoice}</button>
-                    </div>
-                  </div>
-                  {/* Decoration only on the start screen: no captions, the meaning lives in About. */}
-                  <ShanyrakDrawing />
-                </div>
-                <div className="orn-band" aria-hidden="true" />
-                <div className="topics-heading"><h2>{design.start}</h2><span>{design.startSub}</span></div>
-                <div className="quick-grid">
-                  {SUGGESTIONS.slice(0, 4).map((s, i) => (
-                    <button key={s.id} className="quick-card" onClick={() => askQuickQuestion(s)}>
-                      <TopicPhoto id={s.id} emoji={s.emoji} />
-                      <span className="quick-body">
-                        <span className="quick-category">{design.categories[i]}</span>
-                        <span className="quick-text">{lang === 'kk' ? s.textKk : s.text}</span>
-                        <span className="quick-open">{design.open} <ArrowUpRight size={16} aria-hidden="true" /></span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <div className="more-topics"><span>{design.more}</span>{SUGGESTIONS.slice(4).map(s => <button key={s.id} onClick={() => askQuickQuestion(s)}><span className="more-emoji" aria-hidden="true">{s.emoji}</span>{lang === 'kk' ? s.textKk : s.text}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>
-              </div>
+              <StartScreen
+                design={design} lang={lang} suggestions={SUGGESTIONS}
+                photoDisabled={isLoading || isExtractingVideo} voiceDisabled={isLoading}
+                onPhoto={() => fileRef.current?.click()} onVoice={startVoice}
+                onCalc={() => setShowFeedCalc(true)} onAsk={askQuickQuestion}
+              />
             ) : (
               <div className="feed">
                 <div className="feed-inner">
@@ -1170,7 +1139,7 @@ export default function NauryzAI() {
                             {lang === 'kk' ? 'Қайталау' : 'Повторить'}
                           </button>
                         )}
-                        {msg.sources?.length ? <details className="answer-sources"><summary>{lang === 'kk' ? 'Жауапқа берілген дереккөздер' : 'Источники, переданные для ответа'} · {msg.sources.length}</summary><ul>{msg.sources.map(source => <li key={source}>{source}</li>)}</ul></details> : null}
+                        {msg.sources?.length ? <details className="answer-sources"><summary>{lang === 'kk' ? 'Жауапқа пайдаланылған дереккөздер' : 'Источники, переданные для ответа'} · {msg.sources.length}</summary><ul>{msg.sources.map(source => <li key={source}>{source}</li>)}</ul></details> : null}
                         {msg.historyTrimmed && <div className="context-note">{lang === 'kk' ? 'Алғашқы сұрақ пен соңғы хабарлар қолданылды. Маңызды мәліметтерді қажет болса қайталаңыз.' : 'Использованы начальный вопрос и последние сообщения. При необходимости повторите важные детали.'}</div>}
                         <div className="msg-time">
                           {msg.timestamp.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
@@ -1203,7 +1172,7 @@ export default function NauryzAI() {
           {pendingVideo && !isExtractingVideo && <div className="preview"><video src={pendingVideo.preview} /><span className="preview-label">{lang === 'kk' ? `🎥 Видео тіркелді · ${pendingVideo.frames.length} кадр` : `🎥 Видео прикреплено · ${pendingVideo.frames.length} кадров`}</span><button className="preview-rm" onClick={() => setPendingVideo(null)} aria-label={ui.ariaRemove}><X size={16} strokeWidth={2.75} /></button></div>}
 
           {requestError && <div className="request-error" role="alert"><span>{requestError}</span><button onClick={() => setRequestError('')}>{ui.ariaClose}</button></div>}
-          {searchMode && <div className="composer-hint">{lang === 'kk' ? 'Интернеттен іздеу қосулы · қажет кезде өшіріңіз' : 'Интернет-поиск включён · отключайте, когда свежие данные не нужны'}</div>}
+          {searchMode && <div className="composer-hint">{lang === 'kk' ? 'Интернеттен іздеу қосулы · жаңа деректер керек болмаса, өшіріңіз' : 'Интернет-поиск включён · отключайте, когда свежие данные не нужны'}</div>}
           {Composer}
         </main>
       </div>
