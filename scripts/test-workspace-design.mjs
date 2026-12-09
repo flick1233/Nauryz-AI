@@ -10,7 +10,8 @@ vm.runInNewContext(compile(fs.readFileSync('lib/workspace-copy.ts','utf8')),copy
 const dict = copy.exports.WORKSPACE_COPY;
 assert.deepEqual(Object.keys(dict.ru),Object.keys(dict.kk));
 for(const lang of ['ru','kk']) {
-  for(const [key,value] of Object.entries(dict[lang])) assert.ok(typeof value === 'string' ? value.length : value.every(x=>x.length),lang+':'+key);
+  // titlePre is intentionally empty in Kazakh ("Береке сау құстан басталады").
+  for(const [key,value] of Object.entries(dict[lang])) if(key!=='titlePre') assert.ok(typeof value === 'string' ? value.length : value.every(x=>x.length),lang+':'+key);
   const state = {lang, isLoading:false, activeChatId:'active', messages:[], chats:[{id:'active',messages:[]}], sent:[], sendMessage:text=>state.sent.push(text), setMessages:value=>state.messages=value, setChats:fn=>state.chats=fn(state.chats), Date};
   vm.createContext(state);
   const handler=source.slice(source.indexOf('  const askQuickQuestion ='),source.indexOf('  const isEmpty ='));
@@ -24,10 +25,13 @@ for(const lang of ['ru','kk']) {
   state.isLoading=true; state.ask({id:'lame',text:'Blocked'}); assert.equal(state.sent.length,1);
 }
 const box={}; vm.createContext(box);
-vm.runInContext(compile(source.slice(source.indexOf('function feedCalcRange'),source.indexOf('function fmtRu'))+'\nglobalThis.range=feedCalcRange;'),box);
-assert.equal(box.range('broiler',7,'days').min,15);
-assert.equal(box.range('layer',30,'weeks').max,120);
-assert.equal(box.range('young',8,'weeks').min,30);
+vm.runInContext(compile(source.slice(source.indexOf('const FEED_NORMS'),source.indexOf('function fmtRu'))+'\nglobalThis.range=feedCalcRange;'),box);
+assert.equal(box.range('chicken','broiler',7,'days').min,15);
+assert.equal(box.range('chicken','layer',30,'weeks').max,125);
+assert.equal(box.range('chicken','layer',8,'weeks').min,30);
+assert.equal(box.range('quail','egg',60,'days').max,30);
+assert.equal(box.range('goose',undefined,5,'days').min,30);
+assert.equal(box.range('turkey',undefined,52,'weeks').max,350);
 assert.ok(source.includes('aria-label={design.question}'));
 assert.ok(source.includes('role="dialog" aria-modal="true"'));
 assert.ok(source.includes("event.key === 'Escape'"));

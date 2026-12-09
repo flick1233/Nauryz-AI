@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback, useId } from 'react';
-import { Menu, Plus, Camera, Mic, Send, X, Square, Globe, Calculator, ChevronLeft, Sun, Moon, ArrowUpRight, ShieldCheck, MessageSquare } from 'lucide-react';
+import { Menu, Plus, Camera, Mic, Send, X, Square, Globe, Calculator, ChevronLeft, Sun, Moon, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { WORKSPACE_COPY } from '@/lib/workspace-copy';
 import { buildChatContext, messagesForRetry } from '@/lib/chat-context';
 import { interruptedReplyText, recoverInterruptedMessages } from '@/lib/chat-recovery';
@@ -42,13 +42,28 @@ const SEVERITY_STYLE: Record<Severity, { bar: string; text: string; bg: string }
 const SUGGESTIONS = [
   { id: 'lame', emoji: '🐔', text: 'Курица хромает, что делать?', textKk: 'Тауық ақсайды, не істеу керек?' },
   { id: 'eggs', emoji: '🥚', text: 'Куры перестали нести яйца', textKk: 'Тауықтар жұмыртқа баспай қалды' },
-  { id: 'feed', emoji: '💊', text: 'Норма корма для бройлеров', textKk: 'Бройлерге жем нормасы' },
+  { id: 'feed', emoji: '🌾', text: 'Норма корма для бройлеров', textKk: 'Бройлерге жем нормасы' },
   { id: 'vitamin', emoji: '🌿', text: 'Признаки авитаминоза у кур', textKk: 'Тауықтардағы авитаминоз белгілері' },
   { id: 'newcastle', emoji: '🦠', text: 'Болезнь Ньюкасла — симптомы', textKk: 'Ньюкасл ауруы — белгілері' },
   { id: 'subsidy', emoji: '📋', text: 'Субсидии МСХ РК 2026', textKk: 'ҚР АШМ субсидиялары 2026' },
-  { id: 'bizplan', emoji: '🌾', text: 'Бизнес-план птицефабрики', textKk: 'Құс фабрикасының бизнес-жоспары' },
+  { id: 'bizplan', emoji: '📈', text: 'Бизнес-план птицефабрики', textKk: 'Құс фабрикасының бизнес-жоспары' },
   { id: 'breeding', emoji: '🔬', text: 'Селекция бройлеров — кроссы', textKk: 'Бройлер селекциясы — кросстар' },
 ];
+
+// Photo above each start topic: older users recognise a picture faster than a heading.
+// Files live in public/topics/<id>.jpg; until one exists the card shows a large emoji tile.
+function TopicPhoto({ id, emoji }: { id: string; emoji: string }) {
+  const [failed, setFailed] = useState(false);
+  const img = useRef<HTMLImageElement>(null);
+  // The SSR <img> can fail before hydration attaches onError.
+  useEffect(() => { if (img.current?.complete && !img.current.naturalWidth) setFailed(true); }, []);
+  return (
+    <span className="quick-photo" aria-hidden="true">
+      {failed ? <span className="quick-photo-emoji">{emoji}</span>
+        : <img ref={img} src={`/topics/${id}.jpg`} alt="" onError={() => setFailed(true)} />}
+    </span>
+  );
+}
 
 // Инлайн-калькулятор в чате (клик на "Норма корма для бройлеров") — design_handoff README.
 const AGE_GROUPS = [
@@ -58,22 +73,37 @@ const AGE_GROUPS = [
   { id: 'd4', label: '36+ дней', min: 130, max: 160, protein: '16–18%' },
 ];
 
-// Полноценный калькулятор (кнопка "⚖️ Калькулятор" в шапке).
-type BirdType = 'broiler' | 'layer' | 'young';
-const BIRD_TYPE_IDS: BirdType[] = ['broiler', 'layer', 'young'];
-function feedCalcRange(birdType: BirdType, ageValue: number, ageUnit: 'days' | 'weeks') {
+// Полноценный калькулятор (кнопка в сайдбаре): вид птицы → подвид → возраст.
+// Базовые ориентиры комбикорма/зерна, г на голову в сутки, по верхней границе возраста в днях.
+// Куры — подробнее (бройлер / несушка / обычная), остальные виды — базовые нормы на старте.
+type Species = 'chicken' | 'quail' | 'goose' | 'duck' | 'turkey';
+type FeedBand = [maxAgeDays: number, min: number, max: number];
+const FEED_NORMS: Record<string, FeedBand[]> = {
+  'chicken.broiler': [[7, 15, 20], [21, 40, 60], [35, 80, 120], [Infinity, 130, 160]],
+  'chicken.layer': [[28, 10, 25], [56, 30, 50], [112, 50, 75], [140, 75, 95], [Infinity, 110, 125]],
+  'chicken.common': [[28, 10, 25], [56, 35, 55], [112, 60, 85], [Infinity, 120, 140]],
+  'quail.meat': [[7, 4, 6], [21, 12, 18], [42, 25, 35], [Infinity, 30, 35]],
+  'quail.egg': [[7, 3, 5], [21, 10, 15], [42, 18, 25], [Infinity, 25, 30]],
+  goose: [[10, 30, 60], [30, 100, 200], [60, 250, 350], [Infinity, 200, 300]],
+  duck: [[10, 20, 50], [20, 80, 140], [40, 150, 220], [Infinity, 180, 250]],
+  turkey: [[14, 15, 40], [28, 50, 90], [56, 100, 180], [112, 200, 300], [Infinity, 250, 350]],
+};
+const SPECIES: { id: Species; emoji: string; subtypes?: string[] }[] = [
+  { id: 'chicken', emoji: '🐔', subtypes: ['broiler', 'layer', 'common'] },
+  { id: 'quail', emoji: '🐦', subtypes: ['meat', 'egg'] },
+  { id: 'goose', emoji: '🪿' },
+  { id: 'duck', emoji: '🦆' },
+  { id: 'turkey', emoji: '🦃' },
+];
+const BIRD_LABELS: Record<'ru' | 'kk', Record<string, string>> = {
+  ru: { chicken: 'Курица', quail: 'Перепел', goose: 'Гусь', duck: 'Утка', turkey: 'Индейка', broiler: 'Бройлер', layer: 'Несушка', common: 'Обычная', meat: 'Мясной', egg: 'Яичный' },
+  kk: { chicken: 'Тауық', quail: 'Бөдене', goose: 'Қаз', duck: 'Үйрек', turkey: 'Күркетауық', broiler: 'Бройлер', layer: 'Жұмыртқалағыш', common: 'Қарапайым', meat: 'Етті', egg: 'Жұмыртқалы' },
+};
+function feedCalcRange(species: Species, subtype: string | undefined, ageValue: number, ageUnit: 'days' | 'weeks') {
   const ageDays = ageUnit === 'weeks' ? ageValue * 7 : ageValue;
-  if (birdType === 'layer') return { min: 110, max: 120 };
-  if (birdType === 'young') {
-    if (ageDays <= 28) return { min: 10, max: 20 };
-    if (ageDays <= 56) return { min: 30, max: 50 };
-    if (ageDays <= 112) return { min: 50, max: 70 };
-    return { min: 70, max: 90 };
-  }
-  if (ageDays <= 7) return { min: 15, max: 20 };
-  if (ageDays <= 21) return { min: 40, max: 60 };
-  if (ageDays <= 35) return { min: 80, max: 120 };
-  return { min: 130, max: 160 };
+  const bands = FEED_NORMS[subtype ? `${species}.${subtype}` : species];
+  const [, min, max] = bands.find(([maxAge]) => ageDays <= maxAge) ?? bands[bands.length - 1];
+  return { min, max };
 }
 function fmtRu(n: number) { return (Math.round(n * 10) / 10).toString().replace('.', ','); }
 
@@ -105,7 +135,7 @@ interface UiDict {
   inlineCalcTitle: string; calcAgeLabel: string; calcHeadsLabel: string; calcResultPrefix: string; calcProteinLabel: string; calcWaterNote: string; calcHeadsShort: string;
   feedCalcTitle: string; birdTypeLabel: string; ageLabel: string; headsLabel: string; priceLabel: string; pricePlaceholder: string;
   resultLabel: string; perHeadSub: string; dailySub: string; monthlySub: string; costSub: string; waterSub: string; doneBtn: string;
-  birdBroiler: string; birdLayer: string; birdYoung: string; unitDays: string; unitWeeks: string;
+  subtypeLabel: string; calcBaseNote: string; calcGreensNote: string; unitDays: string; unitWeeks: string;
   analyzingTitle: string; analyzingCaption: string;
   langToggle: string;
 }
@@ -113,22 +143,22 @@ interface UiDict {
 const UI: Record<'ru' | 'kk', UiDict> = {
   ru: {
     subtitle: 'Агро-ассистент', emptyHeading: 'Сәлем! Чем помочь?', emptySubtitle: 'Задай вопрос о птицеводстве или прикрепи фото курицы/птичника — дам предварительную оценку и безопасные следующие шаги',
-    inputPlaceholder: 'Опиши проблему или задай вопрос…', inputPlaceholderShort: 'Опиши проблему…', recording: 'Запись…', photoBtn: 'Фото', voiceBtn: 'Голос',
+    inputPlaceholder: 'Опиши проблему или задай вопрос…', inputPlaceholderShort: 'Опиши проблему…', recording: 'Запись…', photoBtn: 'Фото / видео', voiceBtn: 'Голос',
     ariaHideHistory: 'Скрыть историю', ariaShowHistory: 'Показать историю', ariaClose: 'Закрыть', ariaRemove: 'Убрать', ariaStop: 'Остановить', ariaSend: 'Отправить', ariaDeleteChat: 'Удалить чат', ariaTheme: 'Тема',
     newChat: 'Новый чат', newChatTitle: 'Новый чат', chatFallback: 'Чат', historySection: 'История', noChats: 'Нет чатов', farmer: 'Фермер',
     searchOn: 'Веб-поиск включён', searchOff: 'Веб-поиск выключен', feedCalcBtn: 'Калькулятор нормы корма',
     tagInspection: 'Осмотр', tagSymptoms: 'Симптомы', tagCauses: 'Вероятные причины', detailBtn: 'Подробный разбор →', tagClarify: 'Уточняющие вопросы', probableDirections: '⚠️ Вероятные направления',
     diagnosisTitle: 'Предварительная оценка', causesHeading: 'Возможные причины', homeCareHeading: '🏠 Уход до осмотра ветеринаром', vetHeading: 'Когда обращаться к ветеринару', doneSaveBtn: 'Понятно, сохранить в историю',
     inlineCalcTitle: '🧮 Калькулятор корма для бройлеров', calcAgeLabel: 'Возраст птицы', calcHeadsLabel: 'Поголовье (голов)', calcResultPrefix: 'Суточная норма для', calcProteinLabel: 'Белок в корме:', calcWaterNote: 'Вода нужна примерно вдвое больше объёма корма, особенно в жару.', calcHeadsShort: 'гол.',
-    feedCalcTitle: 'Калькулятор нормы корма', birdTypeLabel: 'Тип птицы', ageLabel: 'Возраст', headsLabel: 'Количество голов', priceLabel: 'Цена корма за кг, ₸ (необязательно)', pricePlaceholder: 'Например, 250',
+    feedCalcTitle: 'Калькулятор нормы корма', birdTypeLabel: 'Вид птицы', ageLabel: 'Возраст', headsLabel: 'Количество голов', priceLabel: 'Цена корма за кг, ₸ (необязательно)', pricePlaceholder: 'Например, 250',
     resultLabel: 'Результат', perHeadSub: 'на голову в сутки', dailySub: 'кг/сутки на всё стадо', monthlySub: 'кг в месяц', costSub: 'в месяц на корм', waterSub: 'Ориентировочный расход воды в сутки', doneBtn: 'Готово',
-    birdBroiler: 'Бройлер', birdLayer: 'Несушка', birdYoung: 'Молодняк', unitDays: 'Дни', unitWeeks: 'Недели',
+    subtypeLabel: 'Направление', calcBaseNote: 'Это ориентир. Точную норму смотрите на мешке корма или спросите помощника в чате.', calcGreensNote: 'Это ориентир по зерну и комбикорму. Гусям и уткам добавляйте траву и зелень вволю.', unitDays: 'Дни', unitWeeks: 'Недели',
     analyzingTitle: '📸 Анализирую фото…', analyzingCaption: 'Определяю симптомы по изображению…',
     langToggle: 'ҚАЗ',
   },
   kk: {
     subtitle: 'Агро-көмекші', emptyHeading: 'Сәлем! Немен көмектесейін?', emptySubtitle: 'Құстардың жағдайы, жем және шаруашылық есебі туралы сұраңыз. Жағдайды сипаттаңыз немесе фото тіркеңіз.',
-    inputPlaceholder: 'Мәселені сипаттаңыз немесе сұрақ қойыңыз…', inputPlaceholderShort: 'Мәселені сипаттаңыз…', recording: 'Жазылуда…', photoBtn: 'Фото', voiceBtn: 'Дауыс',
+    inputPlaceholder: 'Мәселені сипаттаңыз немесе сұрақ қойыңыз…', inputPlaceholderShort: 'Мәселені сипаттаңыз…', recording: 'Жазылуда…', photoBtn: 'Фото / видео', voiceBtn: 'Дауыс',
     ariaHideHistory: 'Тарихты жасыру', ariaShowHistory: 'Тарихты көрсету', ariaClose: 'Жабу', ariaRemove: 'Алып тастау', ariaStop: 'Тоқтату', ariaSend: 'Жіберу', ariaDeleteChat: 'Чатты жою', ariaTheme: 'Тақырып',
     newChat: 'Жаңа чат', newChatTitle: 'Жаңа чат', chatFallback: 'Чат', historySection: 'Тарих', noChats: 'Чаттар жоқ', farmer: 'Фермер',
     searchOn: 'Веб-іздеу қосулы', searchOff: 'Веб-іздеу өшірулі', feedCalcBtn: 'Жем нормасының калькуляторы',
@@ -137,7 +167,7 @@ const UI: Record<'ru' | 'kk', UiDict> = {
     inlineCalcTitle: '🧮 Бройлерге арналған жем калькуляторы', calcAgeLabel: 'Құстың жасы', calcHeadsLabel: 'Бас саны', calcResultPrefix: 'Тәуліктік норма', calcProteinLabel: 'Жемдегі белок:', calcWaterNote: 'Су жемнің көлемінен шамамен екі есе көп қажет, әсіресе ысықта.', calcHeadsShort: 'бас',
     feedCalcTitle: 'Жем нормасының калькуляторы', birdTypeLabel: 'Құс түрі', ageLabel: 'Жасы', headsLabel: 'Бас саны', priceLabel: 'Жемнің 1 кг бағасы, ₸ (міндетті емес)', pricePlaceholder: 'Мысалы, 250',
     resultLabel: 'Нәтиже', perHeadSub: 'бір басқа тәулігіне', dailySub: 'кг/тәулігіне бүкіл үйірге', monthlySub: 'кг айына', costSub: 'айына жемге', waterSub: 'Тәуліктік судың болжамды шығыны', doneBtn: 'Дайын',
-    birdBroiler: 'Бройлер', birdLayer: 'Жұмыртқашы', birdYoung: 'Жас құс', unitDays: 'Күн', unitWeeks: 'Апта',
+    subtypeLabel: 'Бағыты', calcBaseNote: 'Бұл — бағдар. Нақты норманы жем қапшығынан қараңыз немесе чатта көмекшіден сұраңыз.', calcGreensNote: 'Бұл — дән мен құрама жемге бағдар. Қаз бен үйрекке шөп пен көкті еркін беріңіз.', unitDays: 'Күн', unitWeeks: 'Апта',
     analyzingTitle: '📸 Фотоны талдап жатырмын…', analyzingCaption: 'Суреттен белгілерді анықтап жатырмын…',
     langToggle: 'RU',
   },
@@ -173,11 +203,11 @@ function LogoMark({ className = '', decorative = false }: { className?: string; 
 }
 
 // Mark plus the NAURYZ wordmark, for the sidebar brand block.
-function Logo({ className = '', sub }: { className?: string; sub?: string }) {
+function Logo({ className = '', sub, role }: { className?: string; sub?: string; role?: string }) {
   return (
     <span className={`nauryz-lockup ${className}`} role="img" aria-label="Nauryz AI">
       <LogoMark decorative />
-      <span className="nauryz-word" aria-hidden="true">NAURYZ{sub && <small>{sub}</small>}</span>
+      <span className="nauryz-word" aria-hidden="true">NAURYZ{sub && <small>{sub}</small>}{role && <small className="nauryz-role">{role}</small>}</span>
     </span>
   );
 }
@@ -195,7 +225,7 @@ function Logo({ className = '', sub }: { className?: string; sub?: string }) {
 const HORN_PATH = 'M30 39V24M30 24C30 11 19 6 12.5 11.5C7 16.5 10.5 25 17 23.5C21.5 22.5 20.5 16.5 16.5 17M30 24C30 11 41 6 47.5 11.5C53 16.5 49.5 25 43 23.5C38.5 22.5 39.5 16.5 43.5 17';
 
 // Шаңырақ (yurt crown) as a thin-line technical drawing; only the tick scale moves, slowly.
-function ShanyrakDrawing({ shanyrakNote, hornNote }: { shanyrakNote: string; hornNote: string }) {
+function ShanyrakDrawing({ shanyrakNote, hornNote }: { shanyrakNote?: string; hornNote?: string }) {
   return (
     <div className="sh-drawing" aria-hidden="true">
       <svg viewBox="-220 -220 440 440">
@@ -216,8 +246,8 @@ function ShanyrakDrawing({ shanyrakNote, hornNote }: { shanyrakNote: string; hor
         <circle r="62" className="sh-core" />
       </svg>
       <div className="sh-logo"><LogoMark decorative /></div>
-      <div className="sh-callout sh-callout-a"><span>Шаңырақ</span>{shanyrakNote}</div>
-      <div className="sh-callout sh-callout-b"><span>Қошқар мүйіз</span>{hornNote}</div>
+      {shanyrakNote && <div className="sh-callout sh-callout-a"><span>Шаңырақ</span>{shanyrakNote}</div>}
+      {hornNote && <div className="sh-callout sh-callout-b"><span>Қошқар мүйіз</span>{hornNote}</div>}
     </div>
   );
 }
@@ -430,21 +460,24 @@ function InlineCalcCard({ ageId, heads, onAgeChange, onHeadsChange, ui }: {
   );
 }
 
-function FeedCalcModal({ onClose, ui }: { onClose: () => void; ui: UiDict }) {
+function FeedCalcModal({ onClose, ui, lang }: { onClose: () => void; ui: UiDict; lang: 'ru' | 'kk' }) {
   const dialog = useDialog(onClose);
-  const [birdType, setBirdType] = useState<BirdType>('broiler');
+  const [species, setSpecies] = useState<Species>('chicken');
+  const [subtypes, setSubtypes] = useState<Record<string, string>>({ chicken: 'broiler', quail: 'meat' });
   const [ageValue, setAgeValue] = useState(14);
   const [ageUnit, setAgeUnit] = useState<'days' | 'weeks'>('days');
   const [heads, setHeads] = useState(100);
   const [price, setPrice] = useState(0);
 
-  const range = feedCalcRange(birdType, ageValue, ageUnit);
+  const speciesInfo = SPECIES.find(s => s.id === species)!;
+  const subtype = speciesInfo.subtypes ? subtypes[species] : undefined;
+  const range = feedCalcRange(species, subtype, ageValue, ageUnit);
+  const labels = BIRD_LABELS[lang];
   const avgG = (range.min + range.max) / 2;
   const dailyKg = (avgG * heads) / 1000;
   const monthlyKg = (avgG * heads * 30) / 1000;
   const monthlyCost = Math.round(monthlyKg * price);
   const waterL = dailyKg * 2;
-  const birdLabel: Record<BirdType, string> = { broiler: ui.birdBroiler, layer: ui.birdLayer, young: ui.birdYoung };
 
   return (
     <div className="dlg-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
@@ -455,13 +488,25 @@ function FeedCalcModal({ onClose, ui }: { onClose: () => void; ui: UiDict }) {
         </div>
         <div className="dlg-body">
           <div className="calc-field">
-            <label className="calc-label">{ui.birdTypeLabel}</label>
-            <div className="calc-seg-wrap">
-              {BIRD_TYPE_IDS.map(id => (
-                <button key={id} className={`calc-seg-btn flex1 ${id === birdType ? 'active' : ''}`} onClick={() => setBirdType(id)}>{birdLabel[id]}</button>
+            <span className="calc-label">{ui.birdTypeLabel}</span>
+            <div className="calc-species" role="group" aria-label={ui.birdTypeLabel}>
+              {SPECIES.map(s => (
+                <button key={s.id} className={`calc-species-btn ${s.id === species ? 'active' : ''}`} aria-pressed={s.id === species} onClick={() => setSpecies(s.id)}>
+                  <span className="calc-species-emoji" aria-hidden="true">{s.emoji}</span>{labels[s.id]}
+                </button>
               ))}
             </div>
           </div>
+          {speciesInfo.subtypes && (
+            <div className="calc-field">
+              <span className="calc-label">{ui.subtypeLabel}</span>
+              <div className="calc-seg-wrap" role="group" aria-label={ui.subtypeLabel}>
+                {speciesInfo.subtypes.map(id => (
+                  <button key={id} className={`calc-seg-btn flex1 ${id === subtype ? 'active' : ''}`} aria-pressed={id === subtype} onClick={() => setSubtypes(p => ({ ...p, [species]: id }))}>{labels[id]}</button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="calc-field">
             <label className="calc-label">{ui.ageLabel}</label>
             <div className="calc-age-row">
@@ -502,9 +547,51 @@ function FeedCalcModal({ onClose, ui }: { onClose: () => void; ui: UiDict }) {
             <div className="calc-water-title">💧 {fmtRu(waterL)} л</div>
             <div className="calc-result-sub">{ui.waterSub}</div>
           </div>
+          <div className="calc-note">{species === 'goose' || species === 'duck' ? ui.calcGreensNote : ui.calcBaseNote}</div>
         </div>
         <div className="dlg-actions">
           <button className="sb-new" style={{ width: 'auto', padding: '10px 20px' }} onClick={onClose}>{ui.doneBtn}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Project info lives here, not on the start screen: the start screen stays a plain
+// "ask a question" page for farmers who are not used to apps.
+const ABILITY_ICONS: Record<string, typeof Camera> = { photo: Camera, voice: Mic, calc: Calculator, lang: Globe };
+function AboutModal({ onClose, lang }: { onClose: () => void; lang: 'ru' | 'kk' }) {
+  const dialog = useDialog(onClose);
+  const copy = WORKSPACE_COPY[lang];
+  return (
+    <div className="dlg-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div ref={dialog.ref} role="dialog" aria-modal="true" aria-labelledby={dialog.titleId} tabIndex={-1} className="dlg-sheet about-sheet">
+        <div className="dlg-header">
+          <span id={dialog.titleId}>{copy.aboutTitle}</span>
+          <button className="icon-btn" onClick={onClose} aria-label={UI[lang].ariaClose}><X size={14} strokeWidth={2.75} /></button>
+        </div>
+        <div className="dlg-body">
+          <p className="about-intro">{copy.aboutIntro}</p>
+          <h3 className="about-h">{copy.abilitiesTitle}</h3>
+          <ul className="about-abilities">
+            {copy.abilities.map(([icon, title, text]) => {
+              const Icon = ABILITY_ICONS[icon];
+              return (
+                <li key={icon}>
+                  <span className="about-icon" aria-hidden="true"><Icon size={22} strokeWidth={1.75} /></span>
+                  <span><strong>{title}</strong>{text}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <h3 className="about-h">{copy.symbolsTitle}</h3>
+          <div className="about-symbols">
+            <ShanyrakDrawing shanyrakNote={copy.shanyrakNote} hornNote={copy.hornNote} />
+            <p>{copy.symbolsText}</p>
+          </div>
+        </div>
+        <div className="dlg-actions">
+          <button className="sb-new" style={{ width: 'auto', padding: '10px 20px' }} onClick={onClose}>{copy.aboutCta}</button>
         </div>
       </div>
     </div>
@@ -575,6 +662,7 @@ export default function NauryzAI() {
   const [isExtractingVideo, setIsExtractingVideo] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [showFeedCalc, setShowFeedCalc] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   const [calcAgeId, setCalcAgeId] = useState('d1');
   const [calcHeads, setCalcHeads] = useState(50);
   const [searchMode, setSearchMode] = useState(false);
@@ -932,7 +1020,7 @@ export default function NauryzAI() {
           placeholder={compactComposer ? ui.inputPlaceholderShort : ui.inputPlaceholder} maxLength={8000} disabled={isLoading}
         />
         <input ref={fileRef} type="file" accept="image/*,video/*" style={{ display: 'none' }} onChange={handleFile} />
-        <button className="c-btn c-btn-photo" disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}><Camera size={15} strokeWidth={2.75} />{ui.photoBtn}</button>
+        <button className="c-btn c-btn-photo" title={design.mediaHint} disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}><Camera size={15} strokeWidth={2.75} />{ui.photoBtn}</button>
         <button className={`c-btn c-btn-voice ${isRecording ? 'rec' : ''}`} disabled={isLoading} onClick={isRecording ? () => { recognitionRef.current?.stop(); setIsRecording(false); } : startVoice}>
           <Mic size={15} strokeWidth={2.75} />{isRecording ? ui.recording : ui.voiceBtn}
         </button>
@@ -954,15 +1042,15 @@ export default function NauryzAI() {
         <aside ref={sidebarRef} aria-label={ui.historySection} className={`sidebar ${sidebarOpen ? '' : 'closed'}`}>
           <div className="sb-band" aria-hidden="true" />
           <div className="sb-brand">
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <Logo className="sb-brand-logo" sub={design.brandSub} />
-            </div>
+            {/* The wordmark is the way into project info (About), like a site logo. */}
+            <button className="brand-btn" onClick={() => setShowAbout(true)} aria-label={'Nauryz AI — ' + design.about} title={design.about}>
+              <Logo className="sb-brand-logo" sub={design.brandSub} role={design.assistant} />
+            </button>
             <button className="sb-hide-btn" onClick={() => setSidebarOpen(false)} aria-label={ui.ariaHideHistory}><ChevronLeft size={16} strokeWidth={2.75} /></button>
           </div>
 
           <button className="sb-new" onClick={createNewChat}><Plus size={14} strokeWidth={2.75} />{ui.newChat}</button>
-          <div className="sb-current"><MessageSquare size={17} aria-hidden="true" /><span>{design.assistant}</span><span className="nav-dot" /></div>
-          <button className="sb-tool" onClick={() => setShowFeedCalc(true)}><Calculator size={17} aria-hidden="true" />{ui.feedCalcBtn}<ArrowUpRight size={15} aria-hidden="true" /></button>
+                    <button className="sb-tool" onClick={() => setShowFeedCalc(true)}><Calculator size={18} aria-hidden="true" />{ui.feedCalcBtn}<ArrowUpRight size={15} aria-hidden="true" /></button>
           <div className="sb-section-label">{ui.historySection}</div>
           <div className="sb-chats">
             {chats.length === 0 && <div className="sb-empty">{ui.noChats}</div>}
@@ -994,7 +1082,7 @@ export default function NauryzAI() {
           </div>}
           <div className="topbar">
             {!sidebarOpen && <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label={ui.ariaShowHistory}><Menu size={16} strokeWidth={2.75} /></button>}
-            {!sidebarOpen && <LogoMark className="topbar-logo" />}
+            {!sidebarOpen && <button className="brand-btn topbar-brand-btn" onClick={() => setShowAbout(true)} aria-label={'Nauryz AI — ' + design.about} title={design.about}><LogoMark className="topbar-logo" decorative /></button>}
             <div className="topbar-context"><span>{design.workspace}</span><div className="topbar-title">{isEmpty ? design.assistant : (messages[0]?.content || ui.chatFallback)}</div></div>
             <div className="topbar-spacer" />
             <button className={`pill-btn ${searchMode ? 'on' : ''}`} onClick={() => setSearchMode(!searchMode)} aria-label={searchMode ? ui.searchOn : ui.searchOff} aria-pressed={searchMode} title={searchMode ? ui.searchOn : ui.searchOff}>
@@ -1018,23 +1106,26 @@ export default function NauryzAI() {
                       <button className="hero-btn primary" disabled={isLoading || isExtractingVideo} onClick={() => fileRef.current?.click()}><Camera size={18} strokeWidth={1.75} aria-hidden="true" />{design.heroPhoto}</button>
                       <button className="hero-btn ghost" disabled={isLoading} onClick={startVoice}><Mic size={18} strokeWidth={1.75} aria-hidden="true" />{design.heroVoice}</button>
                     </div>
-                    <dl className="hero-facts">{design.facts.map(([value, label]) => <div key={value}><dt>{value}</dt><dd>{label}</dd></div>)}</dl>
+                    <p className="hero-media-hint">{design.mediaHint}</p>
                   </div>
-                  <ShanyrakDrawing shanyrakNote={design.shanyrakNote} hornNote={design.hornNote} />
+                  {/* Decoration only on the start screen: no captions, the meaning lives in About. */}
+                  <ShanyrakDrawing />
                 </div>
                 <div className="orn-band" aria-hidden="true" />
                 <div className="topics-heading"><h2>{design.start}</h2><span>{design.startSub}</span></div>
                 <div className="quick-grid">
                   {SUGGESTIONS.slice(0, 4).map((s, i) => (
                     <button key={s.id} className="quick-card" onClick={() => askQuickQuestion(s)}>
-                      <span className="quick-card-top"><span className="quick-category" lang="kk">{WORKSPACE_COPY.kk.categories[i]}</span><span className="quick-num">0{i + 1}</span></span>
-                      <span className="quick-text">{lang === 'kk' ? s.textKk : s.text}</span>
-                      {lang !== 'kk' && <span className="quick-sub">{design.categories[i]}</span>}
-                      <span className="quick-open">{design.open} <ArrowUpRight size={14} aria-hidden="true" /></span>
+                      <TopicPhoto id={s.id} emoji={s.emoji} />
+                      <span className="quick-body">
+                        <span className="quick-category">{design.categories[i]}</span>
+                        <span className="quick-text">{lang === 'kk' ? s.textKk : s.text}</span>
+                        <span className="quick-open">{design.open} <ArrowUpRight size={16} aria-hidden="true" /></span>
+                      </span>
                     </button>
                   ))}
                 </div>
-                <div className="more-topics"><span>{design.more}</span>{SUGGESTIONS.slice(4).map(s => <button key={s.id} onClick={() => askQuickQuestion(s)}>{lang === 'kk' ? s.textKk : s.text}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>
+                <div className="more-topics"><span>{design.more}</span>{SUGGESTIONS.slice(4).map(s => <button key={s.id} onClick={() => askQuickQuestion(s)}><span className="more-emoji" aria-hidden="true">{s.emoji}</span>{lang === 'kk' ? s.textKk : s.text}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>
               </div>
             ) : (
               <div className="feed">
@@ -1108,9 +1199,9 @@ export default function NauryzAI() {
             )}
           </div>
 
-          {pendingImage && <div className="preview"><img src={pendingImage.preview} alt="" /><span className="preview-label">📸 Фото прикреплено</span><button className="preview-rm" onClick={() => setPendingImage(null)} aria-label="Убрать"><X size={16} strokeWidth={2.75} /></button></div>}
-          {isExtractingVideo && <div className="preview"><span className="preview-label">🎥 Обрабатываю видео...</span></div>}
-          {pendingVideo && !isExtractingVideo && <div className="preview"><video src={pendingVideo.preview} /><span className="preview-label">🎥 Видео ({pendingVideo.frames.length} кадров)</span><button className="preview-rm" onClick={() => setPendingVideo(null)} aria-label="Убрать"><X size={16} strokeWidth={2.75} /></button></div>}
+          {pendingImage && <div className="preview"><img src={pendingImage.preview} alt="" /><span className="preview-label">{lang === 'kk' ? '📸 Фото тіркелді' : '📸 Фото прикреплено'}</span><button className="preview-rm" onClick={() => setPendingImage(null)} aria-label={ui.ariaRemove}><X size={16} strokeWidth={2.75} /></button></div>}
+          {isExtractingVideo && <div className="preview"><span className="preview-label">{lang === 'kk' ? '🎥 Видео өңделуде…' : '🎥 Обрабатываю видео…'}</span></div>}
+          {pendingVideo && !isExtractingVideo && <div className="preview"><video src={pendingVideo.preview} /><span className="preview-label">{lang === 'kk' ? `🎥 Видео тіркелді · ${pendingVideo.frames.length} кадр` : `🎥 Видео прикреплено · ${pendingVideo.frames.length} кадров`}</span><button className="preview-rm" onClick={() => setPendingVideo(null)} aria-label={ui.ariaRemove}><X size={16} strokeWidth={2.75} /></button></div>}
 
           {requestError && <div className="request-error" role="alert"><span>{requestError}</span><button onClick={() => setRequestError('')}>{ui.ariaClose}</button></div>}
           {searchMode && <div className="composer-hint">{lang === 'kk' ? 'Интернеттен іздеу қосулы · қажет кезде өшіріңіз' : 'Интернет-поиск включён · отключайте, когда свежие данные не нужны'}</div>}
@@ -1118,7 +1209,8 @@ export default function NauryzAI() {
         </main>
       </div>
 
-      {showFeedCalc && <FeedCalcModal onClose={() => setShowFeedCalc(false)} ui={ui} />}
+      {showFeedCalc && <FeedCalcModal onClose={() => setShowFeedCalc(false)} ui={ui} lang={lang} />}
+      {showAbout && <AboutModal onClose={() => setShowAbout(false)} lang={lang} />}
 
       {activeDiagnosis && <DiagnosisModal diagnosis={activeDiagnosis} onClose={() => setActiveDiagnosis(null)} ui={ui} />}
     </>
