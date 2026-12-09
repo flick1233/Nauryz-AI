@@ -2,7 +2,7 @@ import { extractEmbeddedClarify, parseClarifyJson, preserveLiteralResponse } fro
 import Anthropic from '@anthropic-ai/sdk';
 import { getEmbeddings } from '../../../lib/embeddings.cjs';
 import { NextRequest } from 'next/server';
-import { buildKnowledgeContext, createQueryEmbeddingCache } from '../../../lib/retrieval';
+import { buildKnowledgeContext, createQueryEmbeddingCache, type RetrievedChunk } from '../../../lib/retrieval';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { buildChatContext, buildTextSystemPrompt, ChatInputError, HEALTH_ASSESSMENT_RULES, prepareMessages } from '@/lib/chat-context';
 
@@ -88,19 +88,54 @@ ${DIFFERENTIAL_DIAGNOSIS_RULES}`;
 
 const queryEmbedding = createQueryEmbeddingCache(async query => (await getEmbeddings([query]))[0]);
 
+// The library is mostly English guides plus Russian books, while farmers ask in Russian or Kazakh.
+// Cross-language similarity is too weak to pass the threshold, so the question is also searched
+// in English and Russian (a short, cheap translation call; on any failure only the original is used).
+const SEARCH_TRANSLATE_MODEL = process.env.ANTHROPIC_MODEL_SEARCH || 'claude-haiku-4-5-20251001';
+async function translatedQueries(query: string, signal: AbortSignal): Promise<string[]> {
+  try {
+    const res = await client.messages.create({
+      model: SEARCH_TRANSLATE_MODEL, max_tokens: 300,
+      system: 'Ты переводишь вопрос птицевода для поиска по справочной базе. Не отвечай на вопрос. Верни только JSON вида {"en":"...","ru":"..."}: en — точный перевод на английский, ru — на русский (если вопрос уже на русском, повтори его). Сохраняй термины: болезни, породы, препараты, возраст, числа.',
+      messages: [{ role: 'user', content: query.slice(0, 1200) }],
+    }, { signal, timeout: 5000 });
+    const text = res.content.map(block => (block.type === 'text' ? block.text : '')).join('');
+    const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+    return [json.en, json.ru].filter((q: unknown): q is string => typeof q === 'string' && q.trim().length > 1).map(q => q.slice(0, 1200));
+  } catch {
+    return [];
+  }
+}
+
+async function matchChunks(db: SupabaseClient, query: string, signal: AbortSignal): Promise<RetrievedChunk[]> {
+  const embedding = await queryEmbedding(query, process.env.OPENAI_API_KEY);
+  if (signal.aborted) return [];
+  // 0.35 откалиброван вручную на реальных cosine-similarity (text-embedding-3-small, 384);
+  // на 0.45 отсекались релевантные результаты. Live retrieval quality is unverified.
+  const { data, error } = await db.rpc('match_chunks', {
+    query_embedding: embedding, match_count: 4, match_threshold: 0.35,
+  }).abortSignal(signal);
+  return error || !Array.isArray(data) ? [] : data;
+}
+
 async function searchKnowledge(query: string, signal: AbortSignal): Promise<{ text: string; sources: string[] }> {
   try {
     const db = getSupabase();
     if (!db || !process.env.OPENAI_API_KEY) return { text: '', sources: [] };
-    const embedding = await queryEmbedding(query, process.env.OPENAI_API_KEY);
+    // The original search starts at once; translation runs alongside it.
+    const original = matchChunks(db, query, signal).catch(() => [] as RetrievedChunk[]);
+    const seen = new Set([query.trim().toLowerCase()]);
+    const extra = (await translatedQueries(query, signal)).filter(q => {
+      const key = q.trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key); return true;
+    });
+    const lists = await Promise.all([original, ...extra.map(q => matchChunks(db, q, signal).catch(() => [] as RetrievedChunk[]))]);
     if (signal.aborted) return { text: '', sources: [] };
-    // 0.35 откалиброван вручную на реальных cosine-similarity (text-embedding-3-small, 384);
-    // на 0.45 отсекались релевантные результаты. Live retrieval quality is unverified.
-    const { data, error } = await db.rpc('match_chunks', {
-      query_embedding: embedding, match_count: 4, match_threshold: 0.35,
-    }).abortSignal(signal);
-    if (error || !Array.isArray(data)) return { text: '', sources: [] };
-    return buildKnowledgeContext(data);
+    // Round-robin so each language contributes its best match instead of one language taking all four slots.
+    const merged: RetrievedChunk[] = [];
+    for (let rank = 0; rank < 4; rank++) for (const list of lists) if (list[rank]) merged.push(list[rank]);
+    return buildKnowledgeContext(merged);
   } catch {
     return { text: '', sources: [] as string[] };
   }
