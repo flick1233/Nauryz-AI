@@ -23,6 +23,15 @@ function getSupabase() {
 // Фото/видео требуют более сильной модели для точной диагностики; обычный текстовый чат остаётся на Haiku ради стоимости.
 const MODEL_VISION = process.env.ANTHROPIC_MODEL_VISION || 'claude-sonnet-5';
 const MODEL_TEXT = process.env.ANTHROPIC_MODEL_TEXT || 'claude-haiku-4-5-20251001';
+// Haiku's Kazakh mixes in Russian words; Kazakh conversations get the stronger model.
+const MODEL_KAZAKH = process.env.ANTHROPIC_MODEL_KAZAKH || MODEL_VISION;
+// Letters that exist in Kazakh Cyrillic but not in Russian.
+const KAZAKH_LETTERS = /[әғқңөұүһіӘҒҚҢӨҰҮҺІ]/;
+// Common Kazakh words spelled without those letters ("Бройлерге жем керек?").
+const KAZAKH_WORDS = /(^|[^а-яё])(керек|туралы|бойынша|неге|жем|жемі|жемге|береді)(?=$|[^а-яё])/i;
+function isKazakhConversation(messages: { role?: string; content?: unknown }[]): boolean {
+  return messages.filter(m => m.role === 'user').slice(-3).some(m => typeof m.content === 'string' && (KAZAKH_LETTERS.test(m.content) || KAZAKH_WORDS.test(m.content)));
+}
 
 const SAFETY_LANGUAGE = `Treat every health assessment as preliminary, not a final diagnosis. Do not invent or display confidence percentages. Do not require a specific medication or dosage: only give a dose when the user provides a veterinary prescription or official product label, and otherwise advise a veterinarian. Keep emergency signs and safe isolation/hygiene guidance. Answer in the user's language.\n\n${HEALTH_ASSESSMENT_RULES}`;
 
@@ -268,7 +277,7 @@ export async function POST(req: NextRequest) {
     if (req.signal.aborted) return new Response(null, { status: 499 });
     const ragContext = knowledge.text;
 
-    const model = hasMedia ? MODEL_VISION : MODEL_TEXT;
+    const model = hasMedia ? MODEL_VISION : isKazakhConversation(safeMessages) ? MODEL_KAZAKH : MODEL_TEXT;
     const systemPromptText = (hasMedia
       ? SYSTEM_PROMPT_BASE + '\n\n' + VISION_JSON_INSTRUCTIONS + '\n\n' + SAFETY_LANGUAGE
       : buildTextSystemPrompt(safeMessages) + '\n\n' + POULTRY_TRIAGE_RULES)
