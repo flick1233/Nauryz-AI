@@ -51,10 +51,10 @@ const SUGGESTIONS = [
 
 // Инлайн-калькулятор в чате (клик на "Норма корма для бройлеров") — design_handoff README.
 const AGE_GROUPS = [
-  { id: 'd1', label: '1–7 дней', min: 15, max: 20, protein: '22–24%' },
-  { id: 'd2', label: '8–21 день', min: 40, max: 60, protein: '20–22%' },
-  { id: 'd3', label: '22–35 дней', min: 80, max: 120, protein: '18–20%' },
-  { id: 'd4', label: '36+ дней', min: 130, max: 160, protein: '16–18%' },
+  { id: 'd1', label: '1–7 дней', labelKk: '1–7 күн', min: 15, max: 20, protein: '22–24%' },
+  { id: 'd2', label: '8–21 день', labelKk: '8–21 күн', min: 40, max: 60, protein: '20–22%' },
+  { id: 'd3', label: '22–35 дней', labelKk: '22–35 күн', min: 80, max: 120, protein: '18–20%' },
+  { id: 'd4', label: '36+ дней', labelKk: '36+ күн', min: 130, max: 160, protein: '16–18%' },
 ];
 
 // Полноценный калькулятор (кнопка в сайдбаре): вид птицы → подвид → возраст.
@@ -109,6 +109,7 @@ function formatChatDate(d: Date, lang: 'ru' | 'kk') {
 // design_handoff_nauryz_ai/README.md — "переключатель ҚАЗ/RU для UI-подписей... глубокий
 // контент (диагнозы/рекомендации) пока остаётся только на русском — осознанное ограничение".
 interface UiDict {
+  kgPerDay: string; isKk: boolean;
   subtitle: string; emptyHeading: string; emptySubtitle: string;
   inputPlaceholder: string; inputPlaceholderShort: string; recording: string; photoBtn: string; voiceBtn: string;
   ariaHideHistory: string; ariaShowHistory: string; ariaClose: string; ariaRemove: string; ariaStop: string; ariaSend: string; ariaDeleteChat: string; ariaTheme: string;
@@ -138,7 +139,7 @@ const UI: Record<'ru' | 'kk', UiDict> = {
     resultLabel: 'Результат', perHeadSub: 'на голову в сутки', dailySub: 'кг/сутки на всё стадо', monthlySub: 'кг в месяц', costSub: 'в месяц на корм', waterSub: 'Ориентировочный расход воды в сутки', doneBtn: 'Готово',
     subtypeLabel: 'Направление', calcBaseNote: 'Это ориентир. Точную норму смотрите на мешке корма или спросите помощника в чате.', calcGreensNote: 'Это ориентир по зерну и комбикорму. Гусям и уткам добавляйте траву и зелень вволю.', unitDays: 'Дни', unitWeeks: 'Недели',
     analyzingTitle: '📸 Анализирую фото…', analyzingCaption: 'Определяю симптомы по изображению…',
-    langToggle: 'ҚАЗ',
+    langToggle: 'ҚАЗ', kgPerDay: 'кг/сутки', isKk: false,
   },
   kk: {
     subtitle: 'Агро-көмекші', emptyHeading: 'Сәлем! Немен көмектесейін?', emptySubtitle: 'Құстардың жағдайы, жем және шаруашылық есебі туралы сұраңыз. Жағдайды сипаттаңыз немесе фото тіркеңіз.',
@@ -153,7 +154,7 @@ const UI: Record<'ru' | 'kk', UiDict> = {
     resultLabel: 'Нәтиже', perHeadSub: 'бір басқа тәулігіне', dailySub: 'кг тәулігіне, барлық құсқа', monthlySub: 'кг айына', costSub: 'айына жемге', waterSub: 'Тәулігіне шамамен қажет су', doneBtn: 'Дайын',
     subtypeLabel: 'Бағыты', calcBaseNote: 'Бұл — бағдар. Нақты норманы жем қапшығынан қараңыз немесе чатта көмекшіден сұраңыз.', calcGreensNote: 'Бұл — дән мен құрама жемге арналған бағдар. Қаз бен үйрекке шөп пен көк балаусаны еркін беріңіз.', unitDays: 'Күн', unitWeeks: 'Апта',
     analyzingTitle: '📸 Фотоны талдап жатырмын…', analyzingCaption: 'Суреттен белгілерді анықтап жатырмын…',
-    langToggle: 'RU',
+    langToggle: 'RU', kgPerDay: 'кг/тәулік', isKk: true,
   },
 };
 
@@ -418,7 +419,7 @@ function InlineCalcCard({ ageId, heads, onAgeChange, onHeadsChange, ui }: {
   ageId: string; heads: number; onAgeChange: (id: string) => void; onHeadsChange: (n: number) => void; ui: UiDict;
 }) {
   const group = AGE_GROUPS.find(g => g.id === ageId) || AGE_GROUPS[0];
-  const resultText = heads > 0 ? `${fmtRu(heads * group.min / 1000)}–${fmtRu(heads * group.max / 1000)} кг/сутки` : '—';
+  const resultText = heads > 0 ? `${fmtRu(heads * group.min / 1000)}–${fmtRu(heads * group.max / 1000)} ${ui.kgPerDay}` : '—';
   return (
     <div className="diag-card">
       <div className="calc-card-title">{ui.inlineCalcTitle}</div>
@@ -426,7 +427,7 @@ function InlineCalcCard({ ageId, heads, onAgeChange, onHeadsChange, ui }: {
         <label className="calc-label">{ui.calcAgeLabel}</label>
         <div className="calc-seg-wrap">
           {AGE_GROUPS.map(g => (
-            <button key={g.id} className={`calc-seg-btn ${g.id === ageId ? 'active' : ''}`} onClick={() => onAgeChange(g.id)}>{g.label}</button>
+            <button key={g.id} className={`calc-seg-btn ${g.id === ageId ? 'active' : ''}`} onClick={() => onAgeChange(g.id)}>{ui.isKk ? g.labelKk : g.label}</button>
           ))}
         </div>
       </div>
@@ -435,7 +436,7 @@ function InlineCalcCard({ ageId, heads, onAgeChange, onHeadsChange, ui }: {
         <input className="calc-input" type="number" aria-label={ui.headsLabel} min={0} value={heads} onChange={e => onHeadsChange(Math.max(0, parseInt(e.target.value, 10) || 0))} />
       </div>
       <div className="calc-result">
-        <div className="calc-result-label">{ui.calcResultPrefix} {heads} {ui.calcHeadsShort} ({group.label})</div>
+        <div className="calc-result-label">{ui.calcResultPrefix} {heads} {ui.calcHeadsShort} ({ui.isKk ? group.labelKk : group.label})</div>
         <div className="calc-result-big">{resultText}</div>
         <div className="calc-result-sub">{ui.calcProteinLabel} {group.protein}</div>
       </div>
